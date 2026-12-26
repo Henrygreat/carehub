@@ -4,6 +4,7 @@ import { Building2, ShieldCheck } from "lucide-react";
 import { ApplicationForm } from "@/components/application-form";
 import { EnCareLogo } from "@/components/encare-logo";
 import { brand } from "@/lib/brand";
+import { MARKETING_SITE_URL } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: "Register Your Care Organisation",
@@ -24,9 +25,9 @@ export default function ApplyPage() {
       {/* Header */}
       <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center">
+          <a href={MARKETING_SITE_URL} className="flex items-center">
             <EnCareLogo variant="full" height={34} priority />
-          </Link>
+          </a>
           <Link
             href="/login"
             className="inline-flex h-9 items-center rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-[#1B8754]"

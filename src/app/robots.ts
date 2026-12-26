@@ -1,40 +1,13 @@
 import type { MetadataRoute } from "next";
-import { getSiteUrl } from "@/lib/seo";
 
 export default function robots(): MetadataRoute.Robots {
-  const siteUrl = getSiteUrl();
-
+  // Public SEO and marketing content live canonically on https://myencare.com
   return {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/apply", "/privacy", "/terms", "/login"],
-        disallow: [
-          "/api/",
-          "/dashboard",
-          "/rota",
-          "/monitoring",
-          "/clients",
-          "/visits",
-          "/shifts",
-          "/staff",
-          "/care-plans",
-          "/medications",
-          "/incidents",
-          "/reports",
-          "/notifications",
-          "/settings",
-          "/onboarding",
-          "/platform-admin",
-          "/invite",
-          "/organisation-invite",
-          "/reset-password",
-          "/forgot-password",
-          "/dev",
-        ],
+        disallow: "/",
       },
     ],
-    sitemap: `${siteUrl}/sitemap.xml`,
-    host: siteUrl,
   };
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { EnCareLogo } from "@/components/encare-logo";
 import { brand } from "@/lib/brand";
+import { MARKETING_SITE_URL } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -15,9 +16,9 @@ export default function PrivacyPage() {
     <div className="min-h-screen bg-[#F4F7F6]">
       <header className="border-b border-slate-200/80 bg-white">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center">
+          <a href={MARKETING_SITE_URL} className="flex items-center">
             <EnCareLogo variant="full" height={32} priority />
-          </Link>
+          </a>
           <Link
             href="/apply"
             className="text-xs font-semibold text-[#1B8754] hover:underline"

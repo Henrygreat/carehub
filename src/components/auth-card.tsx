@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { brand } from "@/lib/brand";
+import { MARKETING_SITE_URL } from "@/lib/seo";
 import { EnCareLogo } from "@/components/encare-logo";
 
 export function AuthCard({
@@ -17,9 +18,9 @@ export function AuthCard({
     <main className="grid min-h-screen place-items-center bg-[#F4F7F6] px-4 py-10">
       <div className="w-full max-w-md">
         {/* Logo */}
-        <Link href="/" className="mb-7 flex items-center justify-center">
+        <a href={MARKETING_SITE_URL} className="mb-7 flex items-center justify-center">
           <EnCareLogo variant="full" height={40} priority />
-        </Link>
+        </a>
 
         {/* Card */}
         <section className="rounded-3xl border border-slate-200/90 bg-white p-7 shadow-sm sm:p-9">
