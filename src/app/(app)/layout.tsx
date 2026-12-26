@@ -15,7 +15,7 @@ export default async function ApplicationLayout({
   const membership = context.membership;
   const isCareWorker = membership.role === "CARE_WORKER";
 
-  const [unreadNotifications, openIncidents] = await Promise.all([
+  const [unreadNotifications, openIncidents, currentUser] = await Promise.all([
     hasPermission(membership.role, "notifications:read")
       ? db.notification.count({
           where: {
@@ -33,11 +33,24 @@ export default async function ApplicationLayout({
           },
         })
       : Promise.resolve(0),
+    db.user.findUnique({
+      where: { id: session.user.id },
+      select: { isPlatformAdmin: true },
+    }),
   ]);
+
+  const isPlatformAdmin = Boolean(currentUser?.isPlatformAdmin);
+  const pendingApplicationsCount = isPlatformAdmin
+    ? await db.organisationApplication.count({
+        where: { status: { in: ["SUBMITTED", "UNDER_REVIEW"] } },
+      })
+    : 0;
 
   const orgDisplayName = membership.organisation.brandName || membership.organisation.name;
   const navProps = {
     role: membership.role,
+    isPlatformAdmin,
+    pendingApplicationsCount,
     unreadNotifications,
     openIncidents,
     orgName: orgDisplayName,

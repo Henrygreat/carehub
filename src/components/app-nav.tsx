@@ -23,6 +23,7 @@ import {
   Plus,
   Search,
   Settings2,
+  Shield,
   ShieldCheck,
   Sparkles,
   UserRoundPlus,
@@ -196,6 +197,8 @@ function getInitials(name: string): string {
 
 export interface SidebarContentProps {
   role: Role;
+  isPlatformAdmin?: boolean;
+  pendingApplicationsCount?: number;
   unreadNotifications: number;
   openIncidents: number;
   orgName: string;
@@ -210,6 +213,8 @@ export interface SidebarContentProps {
 
 function SidebarContent({
   role,
+  isPlatformAdmin = false,
+  pendingApplicationsCount = 0,
   unreadNotifications,
   openIncidents,
   orgName,
@@ -500,6 +505,34 @@ function SidebarContent({
             </p>
           )}
         </div>
+
+        {/* Platform Admin Switcher (visible only to Platform Admins) */}
+        {isPlatformAdmin && (
+          <div className="pt-3">
+            <Link
+              href="/platform-admin"
+              onClick={onNavigate}
+              className="flex min-h-[48px] items-center justify-between gap-2.5 rounded-2xl border border-[#F18D68]/40 bg-gradient-to-r from-[#FFF5F0] via-[#FEF3DD] to-[#ECEBFF] px-3.5 py-2.5 text-xs font-semibold text-slate-900 shadow-xs transition hover:border-[#F18D68] hover:shadow-sm"
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-[#F18D68] text-white shadow-xs">
+                  <Shield size={15} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 leading-tight">
+                  <span className="block truncate">Platform Admin</span>
+                  <span className="block truncate text-[11px] font-normal text-slate-600">
+                    Companies &amp; roles
+                  </span>
+                </span>
+              </span>
+              {pendingApplicationsCount > 0 && (
+                <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-[#3D6B68] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {pendingApplicationsCount > 99 ? "99+" : pendingApplicationsCount}
+                </span>
+              )}
+            </Link>
+          </div>
+        )}
 
         {/* Quick Incident / Urgent Help CTA */}
         {canCreateIncident && (

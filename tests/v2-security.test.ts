@@ -18,9 +18,13 @@ const mocks = vi.hoisted(() => {
       medicationAdministration: model(),
       membership: model(),
       auditLog: model(),
+      user: model(),
+      organisation: model(),
+      platformAuditLog: model(),
       $transaction: vi.fn(),
     },
     resolveTenantContext: vi.fn(),
+    resolvePlatformAdminContext: vi.fn(),
   };
 });
 
@@ -30,14 +34,23 @@ vi.mock("@/lib/tenant", () => ({
   AuthenticationRequiredError: class AuthenticationRequiredError extends Error {},
   TenantAccessError: class TenantAccessError extends Error {},
 }));
+vi.mock("@/lib/platform-admin", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/platform-admin")>();
+  return {
+    ...actual,
+    resolvePlatformAdminContext: mocks.resolvePlatformAdminContext,
+    createPlatformAuditLog: vi.fn(),
+  };
+});
 
 import { hasValidOrigin } from "@/lib/api";
-import { hasPermission } from "@/lib/permissions";
+import { hasPermission, PlatformAccessDeniedError } from "@/lib/permissions";
 import { shiftSchema } from "@/lib/validation";
 import { PUT as rescheduleRota } from "@/app/api/v1/rota/route";
 import { POST as recordMar } from "@/app/api/v1/medications/administrations/route";
 import { POST as markMissed } from "@/app/api/v1/visits/[id]/miss/route";
 import { GET as exportReport } from "@/app/api/v1/reports/export/route";
+import { POST as createPlatformStaff } from "@/app/api/v1/platform-admin/staff/route";
 
 const ORG_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -192,5 +205,30 @@ describe("CareHub v2 Security & Clinical Safety", () => {
       scheduledEnd: "2026-12-27T17:00:00",
     });
     expect(parsedEmpty.success).toBe(true);
+  });
+
+  it("enforces Platform Admin boundary and validation on multi-level staff provisioning", async () => {
+    mocks.resolvePlatformAdminContext.mockRejectedValueOnce(new PlatformAccessDeniedError());
+    const forbiddenRes = await createPlatformStaff(
+      makeReq("/api/v1/platform-admin/staff", "POST", {
+        name: "Regular User",
+        email: "regular@example.com",
+        accessLevel: "PLATFORM_ONLY",
+      })
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    mocks.resolvePlatformAdminContext.mockResolvedValueOnce({
+      userId: USER_ID,
+      user: { id: USER_ID, name: "Super Admin", email: "super@encare.test", isPlatformAdmin: true },
+    });
+    const invalidRes = await createPlatformStaff(
+      makeReq("/api/v1/platform-admin/staff", "POST", {
+        name: "Org Staff",
+        email: "staff@example.com",
+        accessLevel: "ORGANISATION",
+      })
+    );
+    expect(invalidRes.status).toBe(400);
   });
 });
