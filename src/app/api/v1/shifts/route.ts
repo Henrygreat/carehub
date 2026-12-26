@@ -147,7 +147,8 @@ export async function POST(request: Request) {
     }
 
     // Generate shift reference if not provided with proper prefix
-    const shiftReference = input.shiftReference || `SH-${Date.now().toString(36).toUpperCase()}`;
+    const shiftReference =
+      input.shiftReference?.trim() || `SH-${Date.now().toString(36).toUpperCase()}`;
 
     const shift = await db.$transaction(async (transaction) => {
       const created = await transaction.shift.create({

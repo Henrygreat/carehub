@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Trash2 } from "lucide-react";
+import { Clock, Trash2 } from "lucide-react";
+import { useToast } from "@/components/ui/toast-provider";
 
 type StaffProfile = {
   id: string;
@@ -23,9 +24,29 @@ type ShiftFormValues = {
   staffProfileIds: string[];
 };
 
+const SHIFT_PRESETS = [
+  { label: "Early (07:00–15:00)", start: "07:00", end: "15:00", overnight: false },
+  { label: "Day (08:00–20:00)", start: "08:00", end: "20:00", overnight: false },
+  { label: "Late (14:00–22:00)", start: "14:00", end: "22:00", overnight: false },
+  { label: "Night (20:00–08:00)", start: "20:00", end: "08:00", overnight: true },
+];
+
 const fieldClass =
-  "mt-1.5 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/10";
+  "mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-base text-slate-900 focus:border-[#1B8754] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B8754]/15 sm:text-sm";
 const labelClass = "block text-sm font-medium text-slate-700";
+
+function formatApiError(result: {
+  error?: string;
+  details?: { formErrors?: string[]; fieldErrors?: Record<string, string[]> };
+}): string {
+  const fieldMessages = Object.entries(result.details?.fieldErrors ?? {})
+    .flatMap(([field, msgs]) => (msgs?.length ? `${field}: ${msgs.join(", ")}` : []))
+    .filter(Boolean);
+  const formMessages = result.details?.formErrors ?? [];
+  const all = [...formMessages, ...fieldMessages];
+  if (all.length > 0) return `${result.error ?? "Validation failed."} (${all.join(" · ")})`;
+  return result.error ?? "Unable to save shift.";
+}
 
 export function ShiftForm({
   id,
@@ -34,13 +55,15 @@ export function ShiftForm({
   id?: string;
   initial?: Partial<ShiftFormValues>;
 }) {
+  const toast = useToast();
+  const alertRef = useRef<HTMLParagraphElement>(null);
   const [values, setValues] = useState<ShiftFormValues>({
     shiftReference: initial?.shiftReference ?? "",
     locationName: initial?.locationName ?? "",
     locationAddress: initial?.locationAddress ?? "",
-    scheduledDate: initial?.scheduledDate ?? "",
-    scheduledStart: initial?.scheduledStart ?? "",
-    scheduledEnd: initial?.scheduledEnd ?? "",
+    scheduledDate: initial?.scheduledDate ?? new Date().toISOString().split("T")[0],
+    scheduledStart: initial?.scheduledStart ?? "08:00",
+    scheduledEnd: initial?.scheduledEnd ?? "16:00",
     isOvernight: initial?.isOvernight ?? false,
     notes: initial?.notes ?? "",
     staffProfileIds: initial?.staffProfileIds ?? [],
@@ -68,11 +91,17 @@ export function ShiftForm({
     loadData();
   }, []);
 
+  useEffect(() => {
+    if (message) {
+      alertRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [message]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setMessage("");
 
-    if (!values.locationName) {
+    if (!values.locationName.trim()) {
       setMessage("Please enter a location name.");
       return;
     }
@@ -87,26 +116,24 @@ export function ShiftForm({
 
     setBusy(true);
     try {
-      // Build datetime strings from date and time
       const startDateTime = `${values.scheduledDate}T${values.scheduledStart}:00`;
       let endDateTime = `${values.scheduledDate}T${values.scheduledEnd}:00`;
 
-      // If overnight and end time is before start time, add a day to end date
       if (values.isOvernight && values.scheduledEnd < values.scheduledStart) {
-        const nextDay = new Date(values.scheduledDate);
+        const nextDay = new Date(`${values.scheduledDate}T00:00:00`);
         nextDay.setDate(nextDay.getDate() + 1);
         endDateTime = `${nextDay.toISOString().split("T")[0]}T${values.scheduledEnd}:00`;
       }
 
       const payload = {
-        shiftReference: values.shiftReference || undefined,
-        locationName: values.locationName,
-        locationAddress: values.locationAddress || null,
+        shiftReference: values.shiftReference.trim() || undefined,
+        locationName: values.locationName.trim(),
+        locationAddress: values.locationAddress.trim() || null,
         scheduledDate: values.scheduledDate,
         scheduledStart: startDateTime,
         scheduledEnd: endDateTime,
         isOvernight: values.isOvernight,
-        notes: values.notes || null,
+        notes: values.notes.trim() || null,
         staffProfileIds: values.staffProfileIds.length > 0 ? values.staffProfileIds : undefined,
       };
 
@@ -116,7 +143,12 @@ export function ShiftForm({
         body: JSON.stringify(payload),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Unable to save shift.");
+      if (!response.ok) throw new Error(formatApiError(result));
+
+      toast.success(
+        id ? "Shift updated" : "Shift created",
+        `${values.locationName.trim()} (${values.scheduledStart}–${values.scheduledEnd})`
+      );
       router.push(`/shifts/${result.data.id}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to save shift.");
@@ -129,6 +161,15 @@ export function ShiftForm({
     setValues((prev) => ({ ...prev, [field]: value }));
   }
 
+  function applyPreset(preset: (typeof SHIFT_PRESETS)[number]) {
+    setValues((prev) => ({
+      ...prev,
+      scheduledStart: preset.start,
+      scheduledEnd: preset.end,
+      isOvernight: preset.overnight,
+    }));
+  }
+
   function addStaff(staffId: string) {
     if (staffId && !values.staffProfileIds.includes(staffId)) {
       updateValue("staffProfileIds", [...values.staffProfileIds, staffId]);
@@ -138,7 +179,7 @@ export function ShiftForm({
   function removeStaff(staffId: string) {
     updateValue(
       "staffProfileIds",
-      values.staffProfileIds.filter((id) => id !== staffId)
+      values.staffProfileIds.filter((existingId) => existingId !== staffId)
     );
   }
 
@@ -152,15 +193,20 @@ export function ShiftForm({
   return (
     <form onSubmit={submit} className="space-y-6">
       {message && (
-        <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <p
+          ref={alertRef}
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800"
+        >
           {message}
         </p>
       )}
 
-      <fieldset className="space-y-5">
-        <legend className="text-sm font-semibold text-slate-900">Location details</legend>
+      {/* Location Details */}
+      <section className="space-y-4">
+        <h2 className="text-sm font-bold text-slate-900">Location details</h2>
 
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           <label className={labelClass}>
             Shift reference
             <input
@@ -195,12 +241,28 @@ export function ShiftForm({
             onChange={(e) => updateValue("locationAddress", e.target.value)}
           />
         </label>
-      </fieldset>
+      </section>
 
-      <fieldset className="space-y-5 border-t border-slate-200 pt-5">
-        <legend className="text-sm font-semibold text-slate-900">Schedule</legend>
+      {/* Schedule */}
+      <section className="space-y-4 border-t border-slate-200 pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-900">Schedule</h2>
+          <div className="flex flex-wrap gap-1.5">
+            {SHIFT_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => applyPreset(preset)}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-emerald-300 hover:bg-[#DCF6E8] hover:text-[#146C43]"
+              >
+                <Clock size={11} aria-hidden="true" />
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-        <div className="grid gap-5 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           <label className={labelClass}>
             Date <span className="text-rose-500">*</span>
             <input
@@ -235,36 +297,38 @@ export function ShiftForm({
           </label>
         </div>
 
-        <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-700">
           <input
             type="checkbox"
             checked={values.isOvernight}
             onChange={(e) => updateValue("isOvernight", e.target.checked)}
-            className="size-4 rounded border-slate-300"
+            className="size-4 rounded border-slate-300 accent-[#1B8754]"
           />
           Overnight shift (ends the next day)
         </label>
-      </fieldset>
+      </section>
 
-      <fieldset className="space-y-5 border-t border-slate-200 pt-5">
-        <legend className="text-sm font-semibold text-slate-900">Staff assignments</legend>
+      {/* Staff Assignments */}
+      <section className="space-y-4 border-t border-slate-200 pt-6">
+        <h2 className="text-sm font-bold text-slate-900">Staff assignments</h2>
 
         {selectedStaff.length > 0 && (
           <div className="space-y-2">
             {selectedStaff.map((member) => (
               <div
                 key={member.id}
-                className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"
+                className="flex items-center justify-between rounded-2xl border border-emerald-200/80 bg-[#DCF6E8]/50 px-4 py-2.5"
               >
-                <span className="text-sm font-medium text-slate-900">
+                <span className="text-sm font-semibold text-slate-900">
                   {member.firstName} {member.lastName}
                 </span>
                 <button
                   type="button"
                   onClick={() => removeStaff(member.id)}
-                  className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-rose-600"
+                  aria-label={`Remove ${member.firstName} ${member.lastName}`}
+                  className="grid size-8 place-items-center rounded-full text-slate-500 transition hover:bg-rose-100 hover:text-rose-700"
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={15} aria-hidden="true" />
                 </button>
               </div>
             ))}
@@ -274,6 +338,7 @@ export function ShiftForm({
         {availableStaff.length > 0 && (
           <div className="flex gap-2">
             <select
+              aria-label="Add staff member"
               className={fieldClass}
               defaultValue=""
               onChange={(e) => {
@@ -294,33 +359,34 @@ export function ShiftForm({
         {staff.length === 0 && (
           <p className="text-sm text-slate-500">No active staff available to assign.</p>
         )}
-      </fieldset>
+      </section>
 
-      <fieldset className="space-y-5 border-t border-slate-200 pt-5">
-        <legend className="text-sm font-semibold text-slate-900">Notes</legend>
+      {/* Notes */}
+      <section className="space-y-4 border-t border-slate-200 pt-6">
+        <h2 className="text-sm font-bold text-slate-900">Notes</h2>
 
         <label className={labelClass}>
           Shift notes
           <textarea
-            className="mt-1.5 min-h-[100px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-teal-700 focus:ring-2 focus:ring-teal-700/10"
+            className="mt-1.5 min-h-[100px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 focus:border-[#1B8754] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1B8754]/15 sm:text-sm"
             placeholder="Any special instructions or notes for this shift..."
             value={values.notes}
             onChange={(e) => updateValue("notes", e.target.value)}
           />
         </label>
-      </fieldset>
+      </section>
 
-      <div className="flex items-center gap-3 border-t border-slate-200 pt-5">
+      <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 pt-5">
         <button
           type="submit"
           disabled={busy}
-          className="inline-flex h-11 items-center justify-center rounded-lg bg-teal-700 px-5 text-sm font-semibold text-white transition hover:bg-teal-800 disabled:opacity-60"
+          className="inline-flex h-11 items-center justify-center rounded-full bg-[#1B8754] px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-[#146C43] disabled:opacity-60"
         >
           {busy ? "Saving..." : id ? "Update shift" : "Create shift"}
         </button>
         <a
           href={id ? `/shifts/${id}` : "/shifts"}
-          className="text-sm font-medium text-slate-600 hover:text-slate-900"
+          className="inline-flex h-11 items-center rounded-full border border-slate-300 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
         >
           Cancel
         </a>

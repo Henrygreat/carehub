@@ -33,6 +33,7 @@ vi.mock("@/lib/tenant", () => ({
 
 import { hasValidOrigin } from "@/lib/api";
 import { hasPermission } from "@/lib/permissions";
+import { shiftSchema } from "@/lib/validation";
 import { PUT as rescheduleRota } from "@/app/api/v1/rota/route";
 import { POST as recordMar } from "@/app/api/v1/medications/administrations/route";
 import { POST as markMissed } from "@/app/api/v1/visits/[id]/miss/route";
@@ -172,5 +173,24 @@ describe("CareHub v2 Security & Clinical Safety", () => {
 
     const res = await exportReport(makeReq("/api/v1/reports/export?type=audit", "GET"));
     expect(res.status).toBe(403);
+  });
+
+  it("allows shift creation when optional shiftReference is omitted or empty", () => {
+    const parsedOmitted = shiftSchema.safeParse({
+      locationName: "Test Day Shift",
+      scheduledDate: "2026-12-27",
+      scheduledStart: "2026-12-27T09:00:00",
+      scheduledEnd: "2026-12-27T17:00:00",
+    });
+    expect(parsedOmitted.success).toBe(true);
+
+    const parsedEmpty = shiftSchema.safeParse({
+      shiftReference: "",
+      locationName: "Test Day Shift",
+      scheduledDate: "2026-12-27",
+      scheduledStart: "2026-12-27T09:00:00",
+      scheduledEnd: "2026-12-27T17:00:00",
+    });
+    expect(parsedEmpty.success).toBe(true);
   });
 });

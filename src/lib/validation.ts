@@ -117,7 +117,7 @@ export const visitCancellationSchema = z.object({
 // =============================================================================
 
 export const shiftSchema = z.object({
-  shiftReference: z.string().trim().min(1).max(32),
+  shiftReference: z.string().trim().max(32).optional().or(z.literal("")),
   locationName: z.string().trim().min(1).max(200),
   locationAddress: z.string().trim().max(500).nullable().optional(),
   scheduledDate: z.coerce.date(),
