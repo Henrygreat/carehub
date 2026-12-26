@@ -70,7 +70,7 @@ describe("Resend transactional email service", () => {
 
     expect(mockSend).toHaveBeenCalledWith(
       expect.objectContaining({
-        subject: "Reset your FalconCare Hub password",
+        subject: "Reset your EnCare password",
         text: expect.stringContaining(resetUrl),
         html: expect.stringContaining("single-use link"),
       }),

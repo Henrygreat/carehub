@@ -32,16 +32,16 @@ export function renderInvitationEmail(input: InvitationTemplateInput): TemplateR
   return {
     subject: `Invitation to ${organisation}`,
     html: emailLayout({
-      preheader: `You have been invited to join ${organisation} on FalconCare Hub.`,
+      preheader: `You have been invited to join ${organisation} on EnCare.`,
       title: "A better way to work together",
-      body: `<p>You have been invited to join <strong>${escapeHtml(organisation)}</strong> on FalconCare Hub as a ${escapeHtml(role)}.</p>
+      body: `<p>You have been invited to join <strong>${escapeHtml(organisation)}</strong> on EnCare as a ${escapeHtml(role)}.</p>
         <p>Use the secure link below to set up your account. This invitation can only be used once and expires ${escapeHtml(expiry)}.</p>`,
       buttonLabel: "Accept your invitation",
       buttonUrl: acceptUrl,
       footerNote: "If you were not expecting this invitation, you can safely ignore this email.",
     }),
     text: [
-      `You have been invited to join ${organisation} on FalconCare Hub as a ${role}.`,
+      `You have been invited to join ${organisation} on EnCare as a ${role}.`,
       "",
       `Accept your invitation: ${acceptUrl}`,
       "",
@@ -56,18 +56,18 @@ export function renderPasswordResetEmail(input: PasswordResetTemplateInput): Tem
   const expiry = formatExpiry(input.expiresAt);
 
   return {
-    subject: "Reset your FalconCare Hub password",
+    subject: "Reset your EnCare password",
     html: emailLayout({
-      preheader: "A secure link was requested to reset your FalconCare Hub password.",
+      preheader: "A secure link was requested to reset your EnCare password.",
       title: "Reset your password",
-      body: `<p>We received a request to reset the password for your FalconCare Hub account.</p>
+      body: `<p>We received a request to reset the password for your EnCare account.</p>
         <p>Choose a new password using the secure, single-use link below. The link expires ${escapeHtml(expiry)}.</p>`,
       buttonLabel: "Choose a new password",
       buttonUrl: resetUrl,
       footerNote: "If you did not request a password reset, no action is needed. Your password will remain unchanged.",
     }),
     text: [
-      "We received a request to reset your FalconCare Hub password.",
+      "We received a request to reset your EnCare password.",
       "",
       `Choose a new password: ${resetUrl}`,
       "",
@@ -84,22 +84,22 @@ export function renderOrganisationInvitationEmail(input: OrganisationInvitationT
   const expiry = formatExpiry(input.expiresAt);
 
   return {
-    subject: `Welcome to FalconCare Hub - Set up ${organisation}`,
+    subject: `Welcome to EnCare - Set up ${organisation}`,
     html: emailLayout({
       preheader: `Your organisation ${organisation} has been approved. Set up your account to get started.`,
-      title: "Welcome to FalconCare Hub",
+      title: "Welcome to EnCare",
       body: `<p>Hello ${escapeHtml(adminName)},</p>
-        <p>Great news! Your organisation <strong>${escapeHtml(organisation)}</strong> has been approved to join FalconCare Hub.</p>
+        <p>Great news! Your organisation <strong>${escapeHtml(organisation)}</strong> has been approved to join EnCare.</p>
         <p>As the primary administrator, you can now set up your account and start configuring your care management workspace.</p>
         <p>Use the secure link below to create your password and begin the setup process. This invitation expires ${escapeHtml(expiry)}.</p>`,
       buttonLabel: "Set up your organisation",
       buttonUrl: acceptUrl,
-      footerNote: "If you did not apply to join FalconCare Hub, please contact our support team immediately.",
+      footerNote: "If you did not apply to join EnCare, please contact our support team immediately.",
     }),
     text: [
       `Hello ${adminName},`,
       "",
-      `Great news! Your organisation ${organisation} has been approved to join FalconCare Hub.`,
+      `Great news! Your organisation ${organisation} has been approved to join EnCare.`,
       "",
       "As the primary administrator, you can now set up your account and start configuring your care management workspace.",
       "",
@@ -107,7 +107,7 @@ export function renderOrganisationInvitationEmail(input: OrganisationInvitationT
       "",
       `This single-use link expires ${expiry}.`,
       "",
-      "If you did not apply to join FalconCare Hub, please contact our support team immediately.",
+      "If you did not apply to join EnCare, please contact our support team immediately.",
     ].join("\n"),
   };
 }
@@ -135,8 +135,8 @@ function emailLayout(input: {
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e2e8ec;border-radius:16px;overflow:hidden;">
           <tr><td style="padding:28px 36px;background:${navy};">
             <table role="presentation" cellspacing="0" cellpadding="0"><tr>
-              <td align="center" valign="middle" width="38" height="38" style="width:38px;height:38px;border-radius:11px;background:${teal};color:#ffffff;font-size:18px;font-weight:bold;">F</td>
-              <td style="padding-left:12px;color:#ffffff;font-size:16px;font-weight:700;letter-spacing:-0.2px;">FalconCare Hub</td>
+              <td align="center" valign="middle" width="38" height="38" style="width:38px;height:38px;border-radius:11px;background:${teal};color:#ffffff;font-size:18px;font-weight:bold;">E</td>
+              <td style="padding-left:12px;color:#ffffff;font-size:16px;font-weight:700;letter-spacing:-0.2px;">EnCare</td>
             </tr></table>
           </td></tr>
           <tr><td style="padding:38px 36px 28px;">
@@ -151,7 +151,7 @@ function emailLayout(input: {
           </td></tr>
           <tr><td style="padding:20px 36px 28px;border-top:1px solid #edf1f3;">
             <p style="margin:0;color:#71808b;font-size:12px;line-height:1.65;">${escapeHtml(input.footerNote)}</p>
-            <p style="margin:14px 0 0;color:#91a0a9;font-size:11px;line-height:1.5;">FalconCare Hub · Thoughtful tools for better care teams</p>
+            <p style="margin:14px 0 0;color:#91a0a9;font-size:11px;line-height:1.5;">EnCare · Thoughtful tools for better care teams</p>
           </td></tr>
         </table>
       </td></tr>

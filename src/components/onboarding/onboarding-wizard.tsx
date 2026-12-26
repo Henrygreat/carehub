@@ -155,7 +155,7 @@ export function OnboardingWizard({
           <Rocket size={32} />
         </div>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          Welcome to FalconCare Hub
+          Welcome to EnCare
         </h1>
         <p className="mt-2 text-slate-500">
           Let&apos;s get <strong>{organisation.name}</strong> set up and ready to manage care.

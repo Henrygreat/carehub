@@ -131,7 +131,7 @@ export function ApplicationForm() {
           Application Submitted
         </h2>
         <p className="mx-auto mt-2 max-w-md text-slate-600">
-          Thank you for applying to join FalconCare Hub. We'll review your
+          Thank you for applying to join EnCare. We&apos;ll review your
           application and contact you at{" "}
           <strong>{formData.primaryContactEmail}</strong> within 2 business days.
         </p>

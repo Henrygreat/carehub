@@ -5,7 +5,7 @@ import { resolveTenantContext } from "@/lib/tenant";
 import { NotificationsList } from "@/components/notifications-list";
 
 export const metadata = {
-  title: "Notifications | FalconCare Hub",
+  title: "Notifications | EnCare",
 };
 
 export default async function NotificationsPage() {
