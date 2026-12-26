@@ -1,5 +1,6 @@
 import { AuthCard } from "@/components/auth-card";
 import { OrganisationInvitationAcceptForm } from "@/components/organisation-invitation-accept-form";
+import { brand } from "@/lib/brand";
 
 export default async function OrganisationInvitationPage({
   params,
@@ -9,7 +10,7 @@ export default async function OrganisationInvitationPage({
   const { token } = await params;
   return (
     <AuthCard
-      eyebrow="Welcome to FalconCare Hub"
+      eyebrow={`Welcome to ${brand.name}`}
       title="Set up your organisation"
       description="Create your administrator account to complete your organisation setup."
     >

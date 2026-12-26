@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Building2, Loader2 } from "lucide-react";
 
 const inputClass =
-  "mt-1.5 h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-[#237E78] focus:ring-2 focus:ring-[#237E78]/20";
+  "mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-base text-slate-900 shadow-2xs outline-none transition placeholder:text-slate-400 focus:border-[#1B8754] focus:bg-white focus:ring-2 focus:ring-[#1B8754]/15 sm:text-sm";
 const labelClass = "block text-sm font-medium text-slate-700";
 const buttonClass =
-  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#237E78] px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#1a5f5a] active:bg-[#155450] disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#1B8754] px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#146C43] active:bg-[#105736] disabled:cursor-not-allowed disabled:opacity-60";
 
 export function LoginForm({ error }: { error?: string }) {
   const router = useRouter();
@@ -81,10 +81,26 @@ export function LoginForm({ error }: { error?: string }) {
         )}
       </button>
       <p className="text-center text-sm">
-        <Link href="/forgot-password" className="font-medium text-[#237E78] hover:text-[#1a5f5a]">
+        <Link href="/forgot-password" className="font-medium text-[#1B8754] hover:text-[#146C43]">
           Forgot your password?
         </Link>
       </p>
+
+      <div className="border-t border-slate-100 pt-5">
+        <div className="rounded-2xl border border-emerald-200/80 bg-[#DCF6E8]/50 p-4 text-center">
+          <p className="text-xs font-semibold text-[#065F46]">New care provider?</p>
+          <p className="mt-1 text-xs text-slate-600">
+            Apply to onboard your agency — reviewed and approved by our platform team.
+          </p>
+          <Link
+            href="/apply"
+            className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-emerald-300 bg-white px-4 text-xs font-semibold text-[#146C43] shadow-2xs transition hover:bg-[#DCF6E8]"
+          >
+            <Building2 size={15} aria-hidden="true" />
+            Register your care organisation
+          </Link>
+        </div>
+      </div>
     </form>
   );
 }
