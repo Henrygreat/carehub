@@ -7,11 +7,17 @@ import {
   ArrowUpRight,
   CalendarPlus,
   CheckCircle2,
+  Clock,
   Copy,
+  MapPin,
   Repeat,
+  Save,
   Sparkles,
   UserCheck,
+  UserMinus,
+  Users,
   X,
+  XCircle,
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast-provider";
 
@@ -76,6 +82,8 @@ export function QuickVisitModal({
   const toast = useToast();
   const [clientId, setClientId] = useState(clients[0]?.id ?? "");
   const [staffProfileId, setStaffProfileId] = useState(initialStaffId);
+  const [isDoubleUp, setIsDoubleUp] = useState(false);
+  const [secondStaffProfileId, setSecondStaffProfileId] = useState("");
   const [startDate, setStartDate] = useState(initialDate);
   const [scheduledStart, setScheduledStart] = useState(initialStartTime);
   const [durationMins, setDurationMins] = useState(30);
@@ -121,6 +129,8 @@ export function QuickVisitModal({
         body: JSON.stringify({
           clientId,
           staffProfileId: staffProfileId || null,
+          isDoubleUp,
+          secondStaffProfileId: isDoubleUp ? secondStaffProfileId || null : null,
           startDate,
           scheduledStart,
           scheduledEnd,
@@ -283,6 +293,43 @@ export function QuickVisitModal({
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Double-up (2-carer) call toggle */}
+          <div className="rounded-2xl border border-violet-200/80 bg-[#ECE6FE]/45 p-3.5">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold text-[#4C1D95]">
+              <span className="flex items-center gap-2">
+                <Users size={15} />
+                Double-up call (2 carers required)
+              </span>
+              <input
+                type="checkbox"
+                checked={isDoubleUp}
+                onChange={(e) => setIsDoubleUp(e.target.checked)}
+                className="size-4 rounded accent-[#4C1D95]"
+              />
+            </label>
+            {isDoubleUp && (
+              <div className="mt-2.5 border-t border-violet-200/70 pt-2.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Second carer
+                </label>
+                <select
+                  value={secondStaffProfileId}
+                  onChange={(e) => setSecondStaffProfileId(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm"
+                >
+                  <option value="">Leave 2nd slot as Open shift</option>
+                  {staffList
+                    .filter((s) => s.id !== staffProfileId)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.firstName} {s.lastName}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* One-Click Repeat Pattern (Birdie / RotaCloud style) */}
@@ -959,6 +1006,467 @@ export function SuggestCarerModal({ visit, onClose, onAssigned }: SuggestCarerMo
             ))}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+export type QuickEditVisitTarget = {
+  id: string;
+  scheduledDate: string;
+  scheduledStartStr: string;
+  scheduledEndStr: string;
+  status: string;
+  visitType: string | null;
+  notes: string | null;
+  client: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    postcode: string | null;
+  };
+  staffProfile: {
+    id: string;
+    firstName: string;
+    lastName: string;
+  } | null;
+};
+
+interface VisitQuickEditDrawerProps {
+  visit: QuickEditVisitTarget | null;
+  staffList: RotaStaffOption[];
+  canManage: boolean;
+  onClose: () => void;
+  onUpdated: () => void;
+  onOpenSmartMatch: (visit: QuickEditVisitTarget) => void;
+}
+
+export function VisitQuickEditDrawer({
+  visit,
+  staffList,
+  canManage,
+  onClose,
+  onUpdated,
+  onOpenSmartMatch,
+}: VisitQuickEditDrawerProps) {
+  const toast = useToast();
+  const [scheduledDate, setScheduledDate] = useState("");
+  const [scheduledStart, setScheduledStart] = useState("");
+  const [scheduledEnd, setScheduledEnd] = useState("");
+  const [staffProfileId, setStaffProfileId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [conflicts, setConflicts] = useState<Array<{ message: string; severity: string }>>([]);
+  const [missReason, setMissReason] = useState("");
+  const [showMissBox, setShowMissBox] = useState(false);
+
+  useEffect(() => {
+    if (!visit) return;
+    setScheduledDate(visit.scheduledDate.split("T")[0]);
+    setScheduledStart(visit.scheduledStartStr);
+    setScheduledEnd(visit.scheduledEndStr);
+    setStaffProfileId(visit.staffProfile?.id ?? "");
+    setConflicts([]);
+    setError("");
+    setShowMissBox(false);
+    setMissReason("");
+  }, [visit]);
+
+  if (!visit) return null;
+  const activeVisit = visit;
+  const isLocked = activeVisit.status === "COMPLETED" || activeVisit.status === "CANCELLED";
+
+  async function saveChanges(overrideConflicts = false) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/v1/rota?visitId=${activeVisit.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scheduledDate,
+          scheduledStart,
+          scheduledEnd,
+          staffProfileId: staffProfileId || null,
+          overrideConflicts,
+          overrideReason: overrideConflicts ? "Approved from rota quick-edit" : undefined,
+        }),
+      });
+      const body = await response.json();
+      if (response.status === 409) {
+        setConflicts(body.conflicts ?? []);
+        return;
+      }
+      if (!response.ok) throw new Error(body.error ?? "Unable to update visit.");
+      toast.success("Visit updated", `${activeVisit.client.firstName} ${activeVisit.client.lastName}`);
+      onUpdated();
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to update visit.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function markMissed() {
+    if (!missReason.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/v1/visits/${activeVisit.id}/miss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: missReason.trim() }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "Unable to mark visit missed.");
+      toast.info("Visit marked missed");
+      onUpdated();
+      onClose();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to mark visit missed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div
+        className="animate-fade-in fixed inset-0 bg-slate-950/40 backdrop-blur-xs"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Quick edit visit"
+        className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl"
+      >
+        <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4">
+          <div className="min-w-0">
+            <span className="inline-flex rounded-full bg-[#DCF0FE] px-2.5 py-0.5 text-[11px] font-bold text-[#0C4A6E]">
+              {activeVisit.status.replace("_", " ")}
+            </span>
+            <h3 className="mt-1.5 truncate text-lg font-bold text-slate-900">
+              {activeVisit.client.firstName} {activeVisit.client.lastName}
+            </h3>
+            <p className="mt-0.5 flex items-center gap-2 text-xs text-slate-500">
+              <span>{activeVisit.visitType || "Care visit"}</span>
+              {activeVisit.client.postcode && (
+                <span className="inline-flex items-center gap-0.5">
+                  · <MapPin size={11} /> {activeVisit.client.postcode}
+                </span>
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close drawer"
+            className="grid size-8 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          {error && (
+            <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              {error}
+            </p>
+          )}
+
+          {canManage && !isLocked ? (
+            <>
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Assigned carer
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenSmartMatch(activeVisit);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4C1D95] hover:underline"
+                  >
+                    <Sparkles size={12} /> Smart suggest
+                  </button>
+                </div>
+                <select
+                  value={staffProfileId}
+                  onChange={(e) => setStaffProfileId(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm"
+                >
+                  <option value="">Unassigned (Open shift)</option>
+                  {staffList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.firstName} {s.lastName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700">Date</label>
+                <input
+                  type="date"
+                  value={scheduledDate}
+                  onChange={(e) => setScheduledDate(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Start</label>
+                  <input
+                    type="time"
+                    value={scheduledStart}
+                    onChange={(e) => setScheduledStart(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">End</label>
+                  <input
+                    type="time"
+                    value={scheduledEnd}
+                    onChange={(e) => setScheduledEnd(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm"
+                  />
+                </div>
+              </div>
+
+              {conflicts.length > 0 && (
+                <div className="space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-bold text-amber-900">Conflicts detected:</p>
+                  {conflicts.map((c, idx) => (
+                    <p key={idx} className="text-xs text-amber-800">
+                      • {c.message}
+                    </p>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => saveChanges(true)}
+                    className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-full bg-amber-600 px-3.5 text-xs font-semibold text-white hover:bg-amber-700"
+                  >
+                    Override &amp; save
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => saveChanges(false)}
+                  className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-xs hover:bg-[#146C43] disabled:opacity-60"
+                >
+                  <Save size={14} /> {busy ? "Saving..." : "Save changes"}
+                </button>
+                {activeVisit.staffProfile && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setStaffProfileId("");
+                    }}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    <UserMinus size={14} /> Unassign
+                  </button>
+                )}
+              </div>
+
+              <div className="border-t border-slate-100 pt-4">
+                {!showMissBox ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowMissBox(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 hover:underline"
+                  >
+                    <XCircle size={14} /> Mark visit as missed
+                  </button>
+                ) : (
+                  <div className="space-y-2 rounded-2xl border border-rose-200 bg-rose-50/70 p-3">
+                    <label className="block text-xs font-semibold text-rose-900">
+                      Reason for missed visit
+                    </label>
+                    <input
+                      type="text"
+                      value={missReason}
+                      onChange={(e) => setMissReason(e.target.value)}
+                      placeholder="e.g. Client admitted to hospital / no access"
+                      className="h-9 w-full rounded-xl border border-rose-200 bg-white px-3 text-xs"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowMissBox(false)}
+                        className="rounded-full px-3 py-1 text-xs font-medium text-slate-600"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || !missReason.trim()}
+                        onClick={markMissed}
+                        className="rounded-full bg-rose-600 px-3.5 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        Confirm missed
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="rounded-2xl bg-slate-50 p-4 text-xs text-slate-600 space-y-1.5">
+              <p className="flex items-center gap-1.5 font-semibold text-slate-800">
+                <Clock size={14} /> {activeVisit.scheduledStartStr} – {activeVisit.scheduledEndStr}
+              </p>
+              <p>
+                Carer:{" "}
+                <strong>
+                  {activeVisit.staffProfile
+                    ? `${activeVisit.staffProfile.firstName} ${activeVisit.staffProfile.lastName}`
+                    : "Unassigned"}
+                </strong>
+              </p>
+              {activeVisit.notes && <p className="pt-1">{activeVisit.notes}</p>}
+            </div>
+          )}
+        </div>
+
+        <div className="pb-safe border-t border-slate-200 px-5 py-3.5">
+          <Link
+            href={`/visits/${activeVisit.id}`}
+            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            Open full visit, tasks &amp; eMAR <ArrowUpRight size={14} />
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface CoverRunModalProps {
+  target: { staffId: string; staffName: string; visitCount: number; dateKey: string } | null;
+  onClose: () => void;
+  onCovered: (autoOpenAutoFill: boolean) => void;
+}
+
+export function CoverRunModal({ target, onClose, onCovered }: CoverRunModalProps) {
+  const toast = useToast();
+  const [reason, setReason] = useState("Carer called in sick");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  if (!target) return null;
+  const activeTarget = target;
+
+  async function runCover(openAutoFillAfter: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/v1/rota/cover-run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          staffProfileId: activeTarget.staffId,
+          date: activeTarget.dateKey,
+          reason: reason.trim() || "Carer unavailable",
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "Unable to move visits to Open shifts.");
+      toast.success(
+        `Moved ${body.data.unassignedCount} visit${body.data.unassignedCount === 1 ? "" : "s"} to Open shifts`,
+        openAutoFillAfter
+          ? "Opening Smart Auto-Fill to cover the run..."
+          : "Ready to reassign from Open shifts."
+      );
+      onClose();
+      onCovered(openAutoFillAfter);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to cover run.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 backdrop-blur-xs sm:items-center sm:p-4">
+      <div className="animate-sheet-up pb-safe w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl">
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200 sm:hidden" />
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-9 place-items-center rounded-xl bg-[#FDE7DC] text-[#9A3412]">
+              <UserMinus size={18} />
+            </span>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Cover {activeTarget.staffName}&apos;s run</h3>
+              <p className="text-xs text-slate-500">
+                {activeTarget.visitCount} scheduled visit{activeTarget.visitCount === 1 ? "" : "s"} on{" "}
+                {activeTarget.dateKey}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid size-8 place-items-center rounded-full bg-slate-100 text-slate-500"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {error && (
+          <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+            {error}
+          </p>
+        )}
+
+        <div className="mt-4">
+          <label className="block text-xs font-semibold text-slate-700">Reason (audit log)</label>
+          <input
+            type="text"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm"
+          />
+        </div>
+
+        <div className="mt-5 flex flex-col gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => runCover(true)}
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#146C43] disabled:opacity-60"
+          >
+            <Sparkles size={14} /> Unassign &amp; Auto-Fill with matched carers
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => runCover(false)}
+            className="inline-flex h-10 w-full items-center justify-center rounded-full border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+          >
+            Move to Open shifts only
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-9 text-xs font-semibold text-slate-500 hover:text-slate-800"
+          >
+            Cancel
+          </button>
+        </div>
       </div>
     </div>
   );

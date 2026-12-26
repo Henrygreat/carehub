@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
+  Building2,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -14,16 +15,20 @@ import {
   MapPin,
   Palmtree,
   Plus,
+  Printer,
   Search,
   Sparkles,
   User,
+  UserMinus,
   Users,
 } from "lucide-react";
 import {
   AutoAssignModal,
   CopyRotaModal,
+  CoverRunModal,
   QuickVisitModal,
   SuggestCarerModal,
+  VisitQuickEditDrawer,
   type RotaClientOption,
 } from "@/components/rota-tools-modals";
 
@@ -90,8 +95,9 @@ type StaffProfile = {
   contractedWeeklyHours?: number;
 };
 
-type ViewMode = "day" | "week" | "month" | "list";
+type ViewMode = "day" | "matrix" | "week" | "month" | "list";
 type GroupMode = "staff" | "client";
+type ColorByMode = "status" | "type";
 type StatusFilter = "ALL" | "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "MISSED" | "CANCELLED";
 type TimeBand = "full" | "night" | "morning" | "afternoon" | "evening";
 
@@ -127,7 +133,18 @@ function parseHmToMinutes(hm: string): number {
   return h * 60 + m;
 }
 
-function getVisitBlockStyle(visit: Visit): string {
+function getVisitBlockStyle(visit: Visit, colorBy: ColorByMode = "status"): string {
+  if (colorBy === "type") {
+    const t = (visit.visitType ?? "").toLowerCase();
+    if (t.includes("med")) return "bg-[#FDE2E4] border-[#F9B4BC] text-[#9F1239]";
+    if (t.includes("meal")) return "bg-[#FEF0B8] border-[#F8D86B] text-[#854D0E]";
+    if (t.includes("comp")) return "bg-[#D9F4E5] border-[#A7E6C5] text-[#065F46]";
+    if (t.includes("dom") || t.includes("double")) {
+      return "bg-[#EAE2FE] border-[#CFC0FC] text-[#4C1D95]";
+    }
+    return "bg-[#D8ECFD] border-[#B2D9FB] text-[#0C4A6E]";
+  }
+
   if (visit.status === "COMPLETED") {
     return "bg-[#D9F4E5] border-[#A7E6C5] text-[#065F46]";
   }
@@ -232,12 +249,22 @@ export function RotaCalendar({
   // Competitor-inspired quick-setup & smart-matching modals
   const [quickVisitState, setQuickVisitState] = useState<{
     open: boolean;
+    dateKey?: string;
     startTime: string;
     staffId: string;
   }>({ open: false, startTime: "09:00", staffId: "" });
   const [copyModalOpen, setCopyModalOpen] = useState(false);
   const [autoAssignOpen, setAutoAssignOpen] = useState(false);
   const [suggestVisit, setSuggestVisit] = useState<Visit | null>(null);
+  const [quickEditVisit, setQuickEditVisit] = useState<Visit | null>(null);
+  const [coverRunTarget, setCoverRunTarget] = useState<{
+    staffId: string;
+    staffName: string;
+    visitCount: number;
+    dateKey: string;
+  } | null>(null);
+  const [colorBy, setColorBy] = useState<ColorByMode>("status");
+  const [compactRows, setCompactRows] = useState(false);
 
   // Tick live "Now" indicator every 60s
   useEffect(() => {
@@ -253,7 +280,7 @@ export function RotaCalendar({
       startDate = new Date(currentDate);
       startDate.setHours(0, 0, 0, 0);
       endDate = new Date(startDate);
-    } else if (viewMode === "week") {
+    } else if (viewMode === "week" || viewMode === "matrix") {
       startDate = getWeekStart(currentDate);
       endDate = new Date(startDate);
       endDate.setDate(startDate.getDate() + 6);
@@ -313,7 +340,7 @@ export function RotaCalendar({
       const next = new Date(prev);
       if (viewMode === "day" || viewMode === "list") {
         next.setDate(prev.getDate() + delta);
-      } else if (viewMode === "week") {
+      } else if (viewMode === "week" || viewMode === "matrix") {
         next.setDate(prev.getDate() + delta * 7);
       } else {
         next.setMonth(prev.getMonth() + delta);
@@ -470,7 +497,7 @@ export function RotaCalendar({
           month: "long",
           year: "numeric",
         })
-      : viewMode === "week"
+      : viewMode === "week" || viewMode === "matrix"
         ? `${startDate.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${endDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
         : startDate.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 
@@ -521,9 +548,19 @@ export function RotaCalendar({
     return Array.from(map.values())
       .map((staff) => {
         const visits = dayVisits.filter((v) => v.staffProfile?.id === staff.id);
+        const dayShiftsForStaff = data.shifts.filter(
+          (sh) =>
+            sh.scheduledDate.split("T")[0] === currentDayKey &&
+            sh.assignments.some((a) => a.staffProfile.id === staff.id)
+        );
         const totalMins = visits.reduce((sum, v) => {
           const s = parseHmToMinutes(v.scheduledStartStr);
           let e = parseHmToMinutes(v.scheduledEndStr);
+          if (e <= s) e += 24 * 60;
+          return sum + (e - s);
+        }, 0) + dayShiftsForStaff.reduce((sum, sh) => {
+          const s = parseHmToMinutes(sh.scheduledStartStr);
+          let e = parseHmToMinutes(sh.scheduledEndStr);
           if (e <= s) e += 24 * 60;
           return sum + (e - s);
         }, 0);
@@ -553,6 +590,7 @@ export function RotaCalendar({
         return {
           staff,
           visits: sortedVisits,
+          shifts: dayShiftsForStaff,
           totalHours: Math.round((totalMins / 60) * 10) / 10,
           weeklyCap,
           tightGapCount,
@@ -560,16 +598,16 @@ export function RotaCalendar({
         };
       })
       .filter((row) => {
-        if (withVisitsOnly && row.visits.length === 0) return false;
+        if (withVisitsOnly && row.visits.length === 0 && row.shifts.length === 0) return false;
         if (trimmedSearch) {
           const staffMatch = `${row.staff.firstName} ${row.staff.lastName} ${row.staff.jobTitle ?? ""}`
             .toLowerCase()
             .includes(trimmedSearch);
-          return staffMatch || row.visits.length > 0;
+          return staffMatch || row.visits.length > 0 || row.shifts.length > 0;
         }
         return true;
       });
-  }, [staffList, dayVisits, data.absences, currentDayKey, withVisitsOnly, trimmedSearch]);
+  }, [staffList, dayVisits, data.shifts, data.absences, data.weeklyCapacity, currentDayKey, withVisitsOnly, trimmedSearch]);
 
   const clientRows = useMemo(() => {
     const map = new Map<string, { id: string; name: string; postcode: string | null; visits: Visit[] }>();
@@ -626,7 +664,14 @@ export function RotaCalendar({
           <p className="mt-0.5 text-sm text-slate-500">{headerSubtitle}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+          >
+            <Printer size={14} aria-hidden="true" /> Print
+          </button>
           {canManage && canCreateVisit && (
             <button
               type="button"
@@ -649,7 +694,7 @@ export function RotaCalendar({
             <button
               type="button"
               onClick={() =>
-                setQuickVisitState({ open: true, startTime: "09:00", staffId: "" })
+                setQuickVisitState({ open: true, dateKey: currentDayKey, startTime: "09:00", staffId: "" })
               }
               className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
             >
@@ -705,10 +750,11 @@ export function RotaCalendar({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             {/* View Mode Pills */}
-            <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-xs">
+            <div className="no-scrollbar inline-flex max-w-full items-center overflow-x-auto rounded-full border border-slate-200 bg-white p-1 shadow-xs">
               {(
                 [
                   ["day", "Day"],
+                  ["matrix", "Matrix"],
                   ["week", "Week"],
                   ["month", "Month"],
                   ["list", "List"],
@@ -718,7 +764,7 @@ export function RotaCalendar({
                   key={mode}
                   type="button"
                   onClick={() => setViewMode(mode)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                     viewMode === mode
                       ? "bg-[#12372A] text-white shadow-xs"
                       : "text-slate-600 hover:bg-slate-100"
@@ -727,6 +773,43 @@ export function RotaCalendar({
                   {label}
                 </button>
               ))}
+            </div>
+
+            {/* Colour-By & Density Quick Toggles */}
+            <div className="hidden items-center gap-1.5 sm:inline-flex">
+              <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setColorBy("status")}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    colorBy === "status" ? "bg-[#DCF6E8] text-[#146C43]" : "text-slate-500"
+                  }`}
+                >
+                  By status
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setColorBy("type")}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                    colorBy === "type" ? "bg-[#ECE6FE] text-[#4C1D95]" : "text-slate-500"
+                  }`}
+                >
+                  By type
+                </button>
+              </div>
+              {viewMode === "day" && (
+                <button
+                  type="button"
+                  onClick={() => setCompactRows((v) => !v)}
+                  className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                    compactRows
+                      ? "border-[#12372A] bg-[#12372A] text-white"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {compactRows ? "Compact" : "Comfortable"}
+                </button>
+              )}
             </div>
 
             {/* Group By Toggle (Day Timeline) */}
@@ -983,7 +1066,7 @@ export function RotaCalendar({
                     No staff match your current filter.
                   </p>
                 ) : (
-                  staffRows.map(({ staff, visits, totalHours, weeklyCap, tightGapCount, absence }) => {
+                  staffRows.map(({ staff, visits, shifts: staffShifts, totalHours, weeklyCap, tightGapCount, absence }) => {
                     const capPct =
                       weeklyCap.contractedHours > 0
                         ? Math.min(100, Math.round((weeklyCap.scheduledHours / weeklyCap.contractedHours) * 100))
@@ -994,6 +1077,7 @@ export function RotaCalendar({
                         : capPct >= 85
                           ? "bg-amber-500"
                           : "bg-[#1B8754]";
+                    const scheduledCount = visits.filter((v) => v.status === "SCHEDULED").length;
 
                     return (
                     <div
@@ -1009,17 +1093,36 @@ export function RotaCalendar({
                       }
                       className="flex border-b border-slate-100 last:border-b-0 hover:bg-slate-50/40"
                     >
-                      <div className="sticky left-0 z-20 flex w-36 shrink-0 items-center gap-2 border-r border-slate-200/80 bg-white px-3 py-3 sm:w-56 sm:gap-3 sm:px-4">
+                      <div className={`sticky left-0 z-20 flex w-36 shrink-0 items-center gap-2 border-r border-slate-200/80 bg-white px-3 sm:w-56 sm:gap-3 sm:px-4 ${compactRows ? "py-1.5" : "py-3"}`}>
                         <span
-                          className={`grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-bold sm:size-9 sm:text-xs ${getAvatarTone(staff.id)}`}
+                          className={`grid shrink-0 place-items-center rounded-full font-bold ${compactRows ? "size-7 text-[10px]" : "size-8 text-[11px] sm:size-9 sm:text-xs"} ${getAvatarTone(staff.id)}`}
                         >
                           {staff.firstName.charAt(0)}
                           {staff.lastName.charAt(0)}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-semibold text-slate-900 sm:text-sm">
-                            {staff.firstName} {staff.lastName}
-                          </p>
+                          <div className="flex items-center justify-between gap-1">
+                            <p className="truncate text-xs font-semibold text-slate-900 sm:text-sm">
+                              {staff.firstName} {staff.lastName}
+                            </p>
+                            {canManage && scheduledCount > 0 && (
+                              <button
+                                type="button"
+                                title={`Cover ${staff.firstName}'s run (e.g. sick call)`}
+                                onClick={() =>
+                                  setCoverRunTarget({
+                                    staffId: staff.id,
+                                    staffName: `${staff.firstName} ${staff.lastName}`,
+                                    visitCount: scheduledCount,
+                                    dateKey: currentDayKey,
+                                  })
+                                }
+                                className="hidden shrink-0 items-center gap-0.5 rounded-full bg-[#FDE7DC] px-1.5 py-0.5 text-[9px] font-bold text-[#9A3412] transition hover:bg-[#fbd5c2] sm:inline-flex print:hidden"
+                              >
+                                <UserMinus size={9} /> Cover
+                              </button>
+                            )}
+                          </div>
                           <p className="truncate text-[10px] text-slate-500 sm:text-[11px]">
                             <span className="font-semibold text-[#1B8754]">{totalHours}h</span> today
                             <span className="hidden sm:inline">
@@ -1027,12 +1130,14 @@ export function RotaCalendar({
                             </span>
                           </p>
                           {/* Weekly Capacity Bar */}
-                          <div className="mt-1 hidden h-1.5 w-full overflow-hidden rounded-full bg-slate-100 sm:block">
-                            <div
-                              style={{ width: `${capPct}%` }}
-                              className={`h-full rounded-full transition-all ${capColor}`}
-                            />
-                          </div>
+                          {!compactRows && (
+                            <div className="mt-1 hidden h-1.5 w-full overflow-hidden rounded-full bg-slate-100 sm:block">
+                              <div
+                                style={{ width: `${capPct}%` }}
+                                className={`h-full rounded-full transition-all ${capColor}`}
+                              />
+                            </div>
+                          )}
                           {tightGapCount > 0 && (
                             <span className="mt-1 inline-flex items-center gap-0.5 rounded-full bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">
                               <AlertTriangle size={9} /> {tightGapCount} tight travel
@@ -1046,8 +1151,8 @@ export function RotaCalendar({
                         </div>
                       </div>
 
-                      <div className="relative min-h-[72px] flex-1">
-                        {/* Clickable Empty Hour Slots (Click-to-Schedule like Birdie & RotaCloud!) */}
+                      <div className={`relative flex-1 ${compactRows ? "min-h-[50px]" : "min-h-[72px]"}`}>
+                        {/* Clickable Empty Hour Slots */}
                         <div className="absolute inset-0 flex">
                           {hoursList.map((hr) => (
                             <button
@@ -1063,6 +1168,7 @@ export function RotaCalendar({
                                 canCreateVisit &&
                                 setQuickVisitState({
                                   open: true,
+                                  dateKey: currentDayKey,
                                   startTime: `${String(hr).padStart(2, "0")}:00`,
                                   staffId: staff.id,
                                 })
@@ -1081,30 +1187,65 @@ export function RotaCalendar({
                           />
                         )}
 
+                        {/* Unified Fixed-Location Shifts on Carer Swimlane */}
+                        {staffShifts.map((shift) => {
+                          const sStart = parseHmToMinutes(shift.scheduledStartStr);
+                          let sEnd = parseHmToMinutes(shift.scheduledEndStr);
+                          if (sEnd <= sStart) sEnd += 24 * 60;
+                          const cStart = Math.max(sStart, timelineStartMins);
+                          const cEnd = Math.min(sEnd, timelineStartMins + timelineTotalMins);
+                          if (cEnd <= cStart) return null;
+                          const left = `${((cStart - timelineStartMins) / timelineTotalMins) * 100}%`;
+                          const width = `${Math.max(5, ((cEnd - cStart) / timelineTotalMins) * 100)}%`;
+
+                          return (
+                            <Link
+                              key={`shift-${shift.id}`}
+                              href={`/shifts/${shift.id}`}
+                              style={{ left, width }}
+                              title={`Shift: ${shift.locationName} (${shift.scheduledStartStr}–${shift.scheduledEndStr})`}
+                              className="absolute top-1.5 bottom-1.5 z-10 flex flex-col justify-center overflow-hidden rounded-xl border border-indigo-300 bg-[#E8E4FE] px-2.5 text-indigo-950 shadow-2xs transition hover:z-20 hover:shadow-md"
+                            >
+                              <p className="flex items-center gap-1 truncate text-[11px] font-bold">
+                                <Building2 size={10} className="shrink-0" /> {shift.locationName}
+                              </p>
+                              {!compactRows && (
+                                <p className="truncate text-[10px] opacity-80">
+                                  Shift · {shift.scheduledStartStr}–{shift.scheduledEndStr}
+                                </p>
+                              )}
+                            </Link>
+                          );
+                        })}
+
+                        {/* Care Visits (click opens Slide-Over Quick-Edit Drawer!) */}
                         {visits.map((visit) => {
                           const pos = getVisitPositionStyle(visit);
                           if (!pos) return null;
                           return (
-                            <Link
+                            <button
                               key={visit.id}
-                              href={`/visits/${visit.id}`}
+                              type="button"
                               draggable={
                                 canManage &&
                                 visit.status !== "COMPLETED" &&
                                 visit.status !== "CANCELLED"
                               }
                               onDragStart={(e) => handleDragStart(e, visit)}
+                              onClick={() => setQuickEditVisit(visit)}
                               style={pos}
                               title={`${visit.client.firstName} ${visit.client.lastName} · ${visit.scheduledStartStr}–${visit.scheduledEndStr} (${visit.status})`}
-                              className={`absolute top-2 bottom-2 z-10 flex flex-col justify-center overflow-hidden rounded-xl border px-2.5 shadow-2xs transition hover:z-20 hover:shadow-md ${getVisitBlockStyle(visit)}`}
+                              className={`absolute top-1.5 bottom-1.5 z-10 flex flex-col justify-center overflow-hidden rounded-xl border px-2.5 text-left shadow-2xs transition hover:z-20 hover:shadow-md ${getVisitBlockStyle(visit, colorBy)}`}
                             >
                               <p className="truncate text-xs font-bold">
                                 {visit.client.firstName} {visit.client.lastName}
                               </p>
-                              <p className="truncate text-[10px] font-medium opacity-80">
-                                {visit.scheduledStartStr} to {visit.scheduledEndStr}
-                              </p>
-                            </Link>
+                              {!compactRows && (
+                                <p className="truncate text-[10px] font-medium opacity-80">
+                                  {visit.scheduledStartStr} to {visit.scheduledEndStr}
+                                </p>
+                              )}
+                            </button>
                           );
                         })}
                       </div>
@@ -1175,6 +1316,182 @@ export function RotaCalendar({
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        ) : viewMode === "matrix" ? (
+          /* STAFF × 7-DAY WEEKLY MATRIX GRID (RotaCloud / Deputy / CareLineLive style) */
+          <div className="overflow-x-auto">
+            <div className="min-w-[920px]">
+              <div className="grid grid-cols-[200px_repeat(7,minmax(100px,1fr))] border-b border-slate-200 bg-slate-50">
+                <div className="sticky left-0 z-20 border-r border-slate-200 bg-slate-50 px-4 py-3 text-xs font-semibold text-slate-500">
+                  Team member
+                </div>
+                {dates.map((dateStr) => {
+                  const d = new Date(`${dateStr}T00:00:00`);
+                  const isToday = dateStr === todayKey;
+                  return (
+                    <div
+                      key={dateStr}
+                      className={`border-r border-slate-200/80 px-2 py-2.5 text-center last:border-r-0 ${
+                        isToday ? "bg-[#DCF6E8]" : ""
+                      }`}
+                    >
+                      <p className="text-[10px] font-semibold uppercase text-slate-500">
+                        {d.toLocaleDateString("en-GB", { weekday: "short" })}
+                      </p>
+                      <p className={`text-sm font-bold ${isToday ? "text-[#146C43]" : "text-slate-900"}`}>
+                        {d.getDate()} {d.toLocaleDateString("en-GB", { month: "short" })}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Open Shifts Row */}
+              <div className="grid grid-cols-[200px_repeat(7,minmax(100px,1fr))] border-b border-amber-200 bg-[#FFF9E6]">
+                <div className="sticky left-0 z-20 flex flex-col justify-center border-r border-amber-200 bg-[#FFF9E6] px-4 py-3">
+                  <p className="text-xs font-bold text-slate-900">Open shifts</p>
+                  <p className="text-[11px] font-medium text-amber-800">{kpi.openShifts} unassigned</p>
+                </div>
+                {dates.map((dateStr) => {
+                  const openItems = (visitsByDate[dateStr] ?? []).filter((v) => !v.staffProfile);
+                  return (
+                    <div
+                      key={dateStr}
+                      onDragOver={handleDragOver}
+                      onDrop={(e) => handleDrop(e, dateStr, null, "Unassigned (Open shift)")}
+                      className="min-h-[66px] space-y-1 border-r border-amber-200/60 p-1.5 last:border-r-0"
+                    >
+                      {openItems.map((v) => (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => (canManage ? setSuggestVisit(v) : setQuickEditVisit(v))}
+                          className="block w-full truncate rounded-lg border border-amber-300 bg-[#FEF0B8] px-1.5 py-1 text-left text-[10px] font-bold text-amber-950 hover:shadow-xs"
+                        >
+                          {v.scheduledStartStr} {v.client.lastName}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Staff Matrix Rows */}
+              {staffList.map((staff) => {
+                const cap = data.weeklyCapacity?.[staff.id] ?? {
+                  scheduledHours: 0,
+                  contractedHours: staff.contractedWeeklyHours ?? 37.5,
+                };
+                const capPct =
+                  cap.contractedHours > 0
+                    ? Math.min(100, Math.round((cap.scheduledHours / cap.contractedHours) * 100))
+                    : 0;
+                const capColor =
+                  cap.scheduledHours > cap.contractedHours
+                    ? "bg-rose-500"
+                    : capPct >= 85
+                      ? "bg-amber-500"
+                      : "bg-[#1B8754]";
+
+                return (
+                  <div
+                    key={staff.id}
+                    className="grid grid-cols-[200px_repeat(7,minmax(100px,1fr))] border-b border-slate-100 last:border-b-0 hover:bg-slate-50/40"
+                  >
+                    <div className="sticky left-0 z-20 flex items-center gap-2.5 border-r border-slate-200/80 bg-white px-3.5 py-2.5">
+                      <span
+                        className={`grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-bold ${getAvatarTone(staff.id)}`}
+                      >
+                        {staff.firstName.charAt(0)}
+                        {staff.lastName.charAt(0)}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-slate-900">
+                          {staff.firstName} {staff.lastName}
+                        </p>
+                        <p className="text-[10px] text-slate-500">
+                          {cap.scheduledHours}h / {cap.contractedHours}h
+                        </p>
+                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                          <div style={{ width: `${capPct}%` }} className={`h-full rounded-full ${capColor}`} />
+                        </div>
+                      </div>
+                    </div>
+
+                    {dates.map((dateStr) => {
+                      const cellVisits = (visitsByDate[dateStr] ?? []).filter(
+                        (v) => v.staffProfile?.id === staff.id
+                      );
+                      const cellShifts = data.shifts.filter(
+                        (sh) =>
+                          sh.scheduledDate.split("T")[0] === dateStr &&
+                          sh.assignments.some((a) => a.staffProfile.id === staff.id)
+                      );
+                      const cellAbsence = data.absences.find((a) => {
+                        if (a.staffProfileId !== staff.id) return false;
+                        const d = new Date(dateStr);
+                        return d >= new Date(a.startDate) && d <= new Date(a.endDate);
+                      });
+
+                      return (
+                        <div
+                          key={dateStr}
+                          onDragOver={handleDragOver}
+                          onDrop={(e) =>
+                            handleDrop(e, dateStr, staff.id, `${staff.firstName} ${staff.lastName}`)
+                          }
+                          className="group relative min-h-[76px] space-y-1 border-r border-slate-100 p-1.5 last:border-r-0"
+                        >
+                          {cellAbsence && (
+                            <span className="block truncate rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              {absenceTypeLabels[cellAbsence.type] ?? cellAbsence.type}
+                            </span>
+                          )}
+                          {cellShifts.map((sh) => (
+                            <Link
+                              key={`msh-${sh.id}`}
+                              href={`/shifts/${sh.id}`}
+                              className="block truncate rounded-lg border border-indigo-300 bg-[#E8E4FE] px-1.5 py-1 text-[10px] font-bold text-indigo-950"
+                            >
+                              Shift {sh.scheduledStartStr}
+                            </Link>
+                          ))}
+                          {cellVisits.map((v) => (
+                            <button
+                              key={v.id}
+                              type="button"
+                              draggable={canManage && v.status !== "COMPLETED" && v.status !== "CANCELLED"}
+                              onDragStart={(e) => handleDragStart(e, v)}
+                              onClick={() => setQuickEditVisit(v)}
+                              className={`block w-full truncate rounded-lg border px-1.5 py-1 text-left text-[10px] font-bold transition hover:shadow-xs ${getVisitBlockStyle(v, colorBy)}`}
+                            >
+                              {v.scheduledStartStr} {v.client.lastName}
+                            </button>
+                          ))}
+                          {canCreateVisit && (
+                            <button
+                              type="button"
+                              title={`Add visit for ${staff.firstName} on ${dateStr}`}
+                              onClick={() =>
+                                setQuickVisitState({
+                                  open: true,
+                                  dateKey: dateStr,
+                                  startTime: "09:00",
+                                  staffId: staff.id,
+                                })
+                              }
+                              className="mt-0.5 flex h-5 w-full items-center justify-center rounded-md border border-dashed border-slate-200 text-slate-400 opacity-0 transition hover:border-emerald-400 hover:bg-[#DCF6E8]/50 hover:text-[#146C43] group-hover:opacity-100 print:hidden"
+                            >
+                              <Plus size={11} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : viewMode === "list" ? (
@@ -1436,14 +1753,14 @@ export function RotaCalendar({
         </section>
       )}
 
-      {/* Quick Visit, Copy Week, Smart Auto-Assign & Carer Suggestion Modals */}
+      {/* Quick Visit, Copy Week, Smart Auto-Assign, Carer Suggest, Quick-Edit & Cover Modals */}
       <QuickVisitModal
         open={quickVisitState.open}
         onClose={() => setQuickVisitState((s) => ({ ...s, open: false }))}
         onCreated={() => setRefreshKey((k) => k + 1)}
         clients={clientList}
         staffList={staffList}
-        initialDate={currentDayKey}
+        initialDate={quickVisitState.dateKey ?? currentDayKey}
         initialStartTime={quickVisitState.startTime}
         initialStaffId={quickVisitState.staffId}
       />
@@ -1467,6 +1784,27 @@ export function RotaCalendar({
         visit={suggestVisit}
         onClose={() => setSuggestVisit(null)}
         onAssigned={() => setRefreshKey((k) => k + 1)}
+      />
+
+      <VisitQuickEditDrawer
+        visit={quickEditVisit}
+        staffList={staffList}
+        canManage={canManage}
+        onClose={() => setQuickEditVisit(null)}
+        onUpdated={() => setRefreshKey((k) => k + 1)}
+        onOpenSmartMatch={(v) => {
+          const found = data.visits.find((item) => item.id === v.id);
+          if (found) setSuggestVisit(found);
+        }}
+      />
+
+      <CoverRunModal
+        target={coverRunTarget}
+        onClose={() => setCoverRunTarget(null)}
+        onCovered={(openAutoFill) => {
+          setRefreshKey((k) => k + 1);
+          if (openAutoFill) setAutoAssignOpen(true);
+        }}
       />
 
       {/* Reschedule / Reassign Confirmation Modal (Bottom Sheet on mobile) */}
