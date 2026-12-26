@@ -5,10 +5,12 @@ import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CalendarPlus,
+  ChevronDown,
   HeartHandshake,
   Pill,
   Plus,
   UserRoundPlus,
+  X,
 } from "lucide-react";
 
 interface QuickNewMenuProps {
@@ -34,44 +36,57 @@ export function QuickNewMenu({
         setOpen(false);
       }
     }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
     window.addEventListener("mousedown", onClickOutside);
-    return () => window.removeEventListener("mousedown", onClickOutside);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onClickOutside);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
 
   const actions = [
     canCreateVisit && {
       href: "/visits/new",
       label: "Schedule visit",
+      subtitle: "Assign carer & time slot",
       icon: CalendarPlus,
       color: "bg-[#DCF0FE] text-sky-700",
     },
     canCreateClient && {
       href: "/clients/new",
       label: "Add person / client",
+      subtitle: "Create a care profile",
       icon: HeartHandshake,
       color: "bg-[#DCF6E8] text-emerald-700",
     },
     canCreateStaff && {
       href: "/staff/new",
       label: "Add team member",
+      subtitle: "Onboard staff or manager",
       icon: UserRoundPlus,
       color: "bg-[#ECE6FE] text-violet-700",
     },
     {
       href: "/medications",
       label: "Record eMAR round",
+      subtitle: "Log medication administration",
       icon: Pill,
       color: "bg-teal-100 text-teal-700",
     },
     canCreateIncident && {
       href: "/incidents/new",
       label: "Report incident",
+      subtitle: "Log fall, safeguarding or error",
       icon: AlertTriangle,
       color: "bg-[#FDE7DC] text-rose-700",
     },
   ].filter(Boolean) as Array<{
     href: string;
     label: string;
+    subtitle: string;
     icon: typeof Plus;
     color: string;
   }>;
@@ -83,29 +98,96 @@ export function QuickNewMenu({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
         aria-expanded={open}
         className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#1B8754] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
       >
         <Plus size={16} aria-hidden="true" />
         New
+        <ChevronDown
+          size={14}
+          className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
       </button>
 
       {open && (
-        <div className="absolute right-0 top-12 z-30 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl">
-          {actions.map(({ href, label, icon: Icon, color }) => (
-            <Link
-              key={href}
-              href={href}
+        <>
+          {/* Mobile Bottom Action Sheet (prevents viewport clipping on small screens) */}
+          <div className="fixed inset-0 z-50 flex items-end sm:hidden">
+            <div
+              className="animate-fade-in fixed inset-0 bg-slate-950/45 backdrop-blur-xs"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+              aria-hidden="true"
+            />
+            <div
+              role="menu"
+              aria-label="Create new"
+              className="animate-sheet-up pb-safe relative z-10 w-full rounded-t-3xl bg-white p-4 shadow-2xl"
             >
-              <span className={`grid size-7 place-items-center rounded-lg ${color}`}>
-                <Icon size={14} aria-hidden="true" />
-              </span>
-              {label}
-            </Link>
-          ))}
-        </div>
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-200" />
+              <div className="mb-3 flex items-center justify-between px-1">
+                <p className="text-base font-bold text-slate-900">Create new</p>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close menu"
+                  className="grid size-8 place-items-center rounded-full bg-slate-100 text-slate-600"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="space-y-1.5">
+                {actions.map(({ href, label, subtitle, icon: Icon, color }) => (
+                  <Link
+                    key={href}
+                    href={href}
+                    role="menuitem"
+                    onClick={() => setOpen(false)}
+                    className="flex min-h-[52px] items-center gap-3 rounded-2xl bg-slate-50 px-3.5 py-2.5 text-sm font-semibold text-slate-800 active:bg-slate-100"
+                  >
+                    <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${color}`}>
+                      <Icon size={17} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate">{label}</span>
+                      <span className="block truncate text-xs font-normal text-slate-500">
+                        {subtitle}
+                      </span>
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop Anchored Popover */}
+          <div
+            role="menu"
+            aria-label="Create new"
+            className="animate-dropdown-pop absolute right-0 top-12 z-40 hidden w-64 rounded-2xl border border-slate-200/90 bg-white p-2 shadow-xl sm:block"
+          >
+            {actions.map(({ href, label, subtitle, icon: Icon, color }) => (
+              <Link
+                key={href}
+                href={href}
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+              >
+                <span className={`grid size-8 shrink-0 place-items-center rounded-xl ${color}`}>
+                  <Icon size={15} aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-xs font-semibold text-slate-900">
+                    {label}
+                  </span>
+                  <span className="block truncate text-[11px] text-slate-500">{subtitle}</span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

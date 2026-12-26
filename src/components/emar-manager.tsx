@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast-provider";
+import { ResponsiveSelect } from "@/components/ui/dropdown-menu";
 
 type ClientOption = {
   id: string;
@@ -277,19 +278,19 @@ export function EmarManager({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <select
+          <ResponsiveSelect
+            label="Filter by client"
             value={selectedClientId}
-            onChange={(e) => setSelectedClientId(e.target.value)}
-            aria-label="Filter by client"
-            className="h-10 rounded-full border border-slate-200 bg-white px-4 text-xs font-medium"
-          >
-            <option value="">All clients</option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.firstName} {c.lastName} ({c.clientReference})
-              </option>
-            ))}
-          </select>
+            onChange={setSelectedClientId}
+            options={[
+              { value: "", label: "All clients" },
+              ...clients.map((c) => ({
+                value: c.id,
+                label: `${c.firstName} ${c.lastName}`,
+                description: c.clientReference,
+              })),
+            ]}
+          />
 
           {tab === "log" && (
             <input
@@ -527,10 +528,10 @@ export function EmarManager({
         </section>
       )}
 
-      {/* Add Medication Modal */}
+      {/* Add Medication Modal (Bottom Sheet on mobile) */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4 backdrop-blur-xs">
+          <div className="animate-sheet-up pb-safe max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-slate-900">Add client medication</h3>
               <button
@@ -721,10 +722,10 @@ export function EmarManager({
         </div>
       )}
 
-      {/* Record Administration Modal */}
+      {/* Record Administration Modal (Bottom Sheet on mobile) */}
       {adminTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4 backdrop-blur-xs">
+          <div className="animate-sheet-up pb-safe w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-semibold text-slate-900">Record MAR round</h3>

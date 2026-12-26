@@ -196,6 +196,87 @@ textarea {
   transition-duration: 150ms;
 }
 
+/* Mobile UX: hide horizontal scrollbars on pill strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Safe-area spacing for notched mobile browsers */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Smooth mobile drawer, bottom-sheet, and dropdown animations */
+@keyframes encareFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes encareSlideInLeft {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes encareSheetUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes encareDropdownPop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: encareFadeIn 180ms ease-out both;
+}
+
+.animate-slide-in-left {
+  animation: encareSlideInLeft 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-sheet-up {
+  animation: encareSheetUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-dropdown-pop {
+  animation: encareDropdownPop 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-slide-in-left,
+  .animate-sheet-up,
+  .animate-dropdown-pop {
+    animation: none;
+  }
+}
+
 @media print {
   body {
     background: #ffffff !important;

@@ -597,43 +597,43 @@ export function RotaCalendar({
         </div>
       </header>
 
-      {/* Compact 7-Stat KPI Summary Strip */}
-      <section className="grid grid-cols-2 gap-3 rounded-3xl border border-slate-200/80 bg-white px-5 py-4 shadow-xs sm:grid-cols-4 lg:grid-cols-7">
-        <div>
+      {/* Compact 7-Stat KPI Summary Strip (single swipeable row on mobile) */}
+      <section className="no-scrollbar flex gap-5 overflow-x-auto rounded-3xl border border-slate-200/80 bg-white px-5 py-4 shadow-xs sm:grid sm:grid-cols-4 sm:gap-3 lg:grid-cols-7">
+        <div className="shrink-0">
           <p className="text-2xl font-bold text-slate-900">{kpi.total}</p>
-          <p className="text-xs text-slate-500">
+          <p className="whitespace-nowrap text-xs text-slate-500">
             {viewMode === "day" || viewMode === "list" ? "visits today" : "visits shown"}
           </p>
         </div>
-        <div>
+        <div className="shrink-0">
           <p className="text-2xl font-bold text-[#1B8754]">{kpi.completed}</p>
-          <p className="text-xs text-slate-500">completed</p>
+          <p className="whitespace-nowrap text-xs text-slate-500">completed</p>
         </div>
-        <div>
+        <div className="shrink-0">
           <p className="text-2xl font-bold text-amber-600">{kpi.inProgress}</p>
-          <p className="text-xs text-slate-500">in progress</p>
+          <p className="whitespace-nowrap text-xs text-slate-500">in progress</p>
         </div>
-        <div>
+        <div className="shrink-0">
           <p className="text-2xl font-bold text-sky-700">{kpi.staffOnDuty}</p>
-          <p className="text-xs text-slate-500">staff on duty</p>
+          <p className="whitespace-nowrap text-xs text-slate-500">staff on duty</p>
         </div>
-        <div>
+        <div className="shrink-0">
           <p className={`text-2xl font-bold ${kpi.overdue > 0 ? "text-amber-600" : "text-slate-900"}`}>
             {kpi.overdue}
           </p>
-          <p className="text-xs text-slate-500">overdue</p>
+          <p className="whitespace-nowrap text-xs text-slate-500">overdue</p>
         </div>
-        <div>
+        <div className="shrink-0">
           <p className={`text-2xl font-bold ${kpi.missed > 0 ? "text-rose-600" : "text-slate-900"}`}>
             {kpi.missed}
           </p>
-          <p className="text-xs text-slate-500">missed</p>
+          <p className="whitespace-nowrap text-xs text-slate-500">missed</p>
         </div>
-        <div>
+        <div className="shrink-0">
           <p className={`text-2xl font-bold ${kpi.openShifts > 0 ? "text-orange-600" : "text-slate-900"}`}>
             {kpi.openShifts}
           </p>
-          <p className="text-xs text-slate-500">open shifts</p>
+          <p className="whitespace-nowrap text-xs text-slate-500">open shifts</p>
         </div>
       </section>
 
@@ -724,46 +724,48 @@ export function RotaCalendar({
           </div>
         </div>
 
-        {/* Row 2: Search + Status Filter Pills + With visits only */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+        {/* Row 2: Search + Horizontally Scrollable Status Filter Pills + With visits only */}
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-56">
               <Search
                 size={14}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search staff or client"
-                className="h-9 w-52 rounded-full border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                className="h-10 w-full rounded-full border border-slate-200 bg-white pl-9 pr-3 text-base text-slate-800 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none sm:h-9 sm:text-xs"
               />
             </div>
 
-            {(
-              [
-                ["ALL", "All visits"],
-                ["SCHEDULED", "Scheduled"],
-                ["IN_PROGRESS", "In progress"],
-                ["COMPLETED", "Completed"],
-                ["MISSED", "Missed"],
-                ["CANCELLED", "Cancelled"],
-              ] as Array<[StatusFilter, string]>
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setStatusFilter(val)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                  statusFilter === val
-                    ? "bg-[#12372A] text-white shadow-xs"
-                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+            <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5">
+              {(
+                [
+                  ["ALL", "All visits"],
+                  ["SCHEDULED", "Scheduled"],
+                  ["IN_PROGRESS", "In progress"],
+                  ["COMPLETED", "Completed"],
+                  ["MISSED", "Missed"],
+                  ["CANCELLED", "Cancelled"],
+                ] as Array<[StatusFilter, string]>
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setStatusFilter(val)}
+                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    statusFilter === val
+                      ? "bg-[#12372A] text-white shadow-xs"
+                      : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {viewMode === "day" && groupMode === "staff" && (
@@ -779,17 +781,17 @@ export function RotaCalendar({
           )}
         </div>
 
-        {/* Row 3: Time-of-Day Jump Pills (Day Timeline only) */}
+        {/* Row 3: Horizontally Scrollable Time-of-Day Jump Pills (Day Timeline only) */}
         {viewMode === "day" && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="no-scrollbar flex max-w-full items-center gap-2 overflow-x-auto pb-0.5">
               <button
                 type="button"
                 onClick={() => {
                   navigate("today");
                   setTimeBand("full");
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3.5 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3.5 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
               >
                 <span className="size-1.5 rounded-full bg-rose-600" />
                 Now, {nowLabel}
@@ -800,7 +802,7 @@ export function RotaCalendar({
                     key={band}
                     type="button"
                     onClick={() => setTimeBand(band)}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition ${
                       timeBand === band
                         ? "bg-[#DCF6E8] text-[#146C43]"
                         : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
@@ -832,9 +834,9 @@ export function RotaCalendar({
           /* HOURLY SWIMLANE TIMELINE VIEW */
           <div className="overflow-x-auto">
             <div className="min-w-[920px]">
-              {/* Timeline Column Header */}
+              {/* Timeline Column Header (sticky left label on mobile horizontal scroll) */}
               <div className="flex border-b border-slate-200 bg-slate-50/70">
-                <div className="w-56 shrink-0 border-r border-slate-200 px-4 py-3 text-xs font-semibold text-slate-500">
+                <div className="sticky left-0 z-20 w-36 shrink-0 border-r border-slate-200 bg-slate-50 px-3 py-3 text-xs font-semibold text-slate-500 sm:w-56 sm:px-4">
                   {groupMode === "staff" ? "Staff" : "Client"}
                 </div>
                 <div className="relative flex flex-1">
@@ -864,9 +866,9 @@ export function RotaCalendar({
                   onDrop={(e) => handleDrop(e, currentDayKey, null, "Unassigned (Open shift)")}
                   className="flex border-b border-amber-200/80 bg-[#FFF9E6]"
                 >
-                  <div className="flex w-56 shrink-0 flex-col justify-center border-r border-amber-200/80 px-4 py-3">
-                    <p className="text-sm font-bold text-slate-900">Open shifts</p>
-                    <p className="text-xs font-medium text-amber-800">
+                  <div className="sticky left-0 z-20 flex w-36 shrink-0 flex-col justify-center border-r border-amber-200/80 bg-[#FFF9E6] px-3 py-3 sm:w-56 sm:px-4">
+                    <p className="text-xs font-bold text-slate-900 sm:text-sm">Open shifts</p>
+                    <p className="text-[11px] font-medium text-amber-800 sm:text-xs">
                       {unassignedDayVisits.length} unassigned
                     </p>
                   </div>
@@ -930,20 +932,20 @@ export function RotaCalendar({
                       }
                       className="flex border-b border-slate-100 last:border-b-0 hover:bg-slate-50/40"
                     >
-                      <div className="flex w-56 shrink-0 items-center gap-3 border-r border-slate-200/80 px-4 py-3">
+                      <div className="sticky left-0 z-20 flex w-36 shrink-0 items-center gap-2 border-r border-slate-200/80 bg-white px-3 py-3 sm:w-56 sm:gap-3 sm:px-4">
                         <span
-                          className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold ${getAvatarTone(staff.id)}`}
+                          className={`grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-bold sm:size-9 sm:text-xs ${getAvatarTone(staff.id)}`}
                         >
                           {staff.firstName.charAt(0)}
                           {staff.lastName.charAt(0)}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold text-slate-900">
+                          <p className="truncate text-xs font-semibold text-slate-900 sm:text-sm">
                             {staff.firstName} {staff.lastName}
                           </p>
-                          <p className="truncate text-[11px] text-slate-500">
-                            {staff.jobTitle || "Care Assistant"} ·{" "}
-                            <span className="font-semibold text-[#1B8754]">{totalHours}h today</span>
+                          <p className="truncate text-[10px] text-slate-500 sm:text-[11px]">
+                            <span className="hidden sm:inline">{staff.jobTitle || "Care Assistant"} · </span>
+                            <span className="font-semibold text-[#1B8754]">{totalHours}h</span>
                           </p>
                           {absence && (
                             <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
@@ -1324,10 +1326,10 @@ export function RotaCalendar({
         </section>
       )}
 
-      {/* Reschedule / Reassign Confirmation Modal */}
+      {/* Reschedule / Reassign Confirmation Modal (Bottom Sheet on mobile) */}
       {rescheduleModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/45 sm:items-center sm:p-4 backdrop-blur-xs">
+          <div className="animate-sheet-up pb-safe w-full max-w-md rounded-t-3xl bg-white p-6 shadow-2xl sm:rounded-3xl">
             <h3 className="text-lg font-bold text-slate-900">Update visit schedule</h3>
             <p className="mt-2 text-sm text-slate-600">
               Move{" "}

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Search, UserRoundPlus } from "lucide-react";
+import { ChevronRight, Search, UserRoundPlus } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ResponsiveSelect } from "@/components/ui/dropdown-menu";
 
 type Staff = {
   id: string;
@@ -81,21 +82,23 @@ export function StaffDirectory({ canCreate }: { canCreate: boolean }) {
             <span className="sr-only">Search staff</span>
             <Search className="absolute left-3 top-3 size-4 text-slate-400" aria-hidden="true" />
             <input
-              className="h-10 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm focus:border-teal-700 focus:ring-2 focus:ring-teal-700/10"
+              className="h-10 w-full rounded-full border border-slate-200 bg-slate-50 pl-9 pr-3 text-base focus:border-[#1B8754] focus:bg-white focus:outline-none sm:text-sm"
               placeholder="Search name or employee number"
               value={search}
               onChange={(event) => { setLoading(true); setPage(1); setSearch(event.target.value); }}
             />
           </label>
-          <label>
-            <span className="sr-only">Filter by employment status</span>
-            <select className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm sm:w-48" value={status} onChange={(event) => { setLoading(true); setPage(1); setStatus(event.target.value); }}>
-              <option value="">All statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="ON_LEAVE">On leave</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
-          </label>
+          <ResponsiveSelect
+            label="Filter by employment status"
+            value={status}
+            onChange={(next) => { setLoading(true); setPage(1); setStatus(next); }}
+            options={[
+              { value: "", label: "All statuses" },
+              { value: "ACTIVE", label: "Active" },
+              { value: "ON_LEAVE", label: "On leave" },
+              { value: "INACTIVE", label: "Inactive" },
+            ]}
+          />
         </div>
         {error ? (
           <div role="alert" className="p-8 text-center text-sm text-rose-700">{error}</div>
@@ -110,7 +113,37 @@ export function StaffDirectory({ canCreate }: { canCreate: boolean }) {
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            {/* Mobile Stacked Cards (< md) */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {result.data.map((staff) => (
+                <Link
+                  key={staff.id}
+                  href={`/staff/${staff.id}`}
+                  className="flex items-center justify-between gap-3 p-4 transition active:bg-slate-50"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#ECE6FE] text-xs font-bold text-[#4C1D95]">
+                      {staff.firstName.charAt(0)}{staff.lastName.charAt(0)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900">
+                        {staff.firstName} {staff.lastName}
+                      </p>
+                      <p className="truncate text-xs text-slate-500">
+                        {staff.jobTitle} · {staff.employeeNumber}
+                      </p>
+                      <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${staff.employmentStatus === "ACTIVE" ? "bg-[#DCF6E8] text-[#065F46]" : staff.employmentStatus === "ON_LEAVE" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                        {statusLabel[staff.employmentStatus] ?? staff.employmentStatus}
+                      </span>
+                    </div>
+                  </div>
+                  <ChevronRight size={18} className="shrink-0 text-slate-400" />
+                </Link>
+              ))}
+            </div>
+
+            {/* Desktop Table (md+) */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[680px] text-left">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr><th className="px-5 py-3 font-semibold">Team member</th><th className="px-5 py-3 font-semibold">Employee no.</th><th className="px-5 py-3 font-semibold">Job title</th><th className="px-5 py-3 font-semibold">Status</th><th className="px-5 py-3"><span className="sr-only">Actions</span></th></tr>

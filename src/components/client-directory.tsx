@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Search, UserPlus } from "lucide-react";
+import { ChevronRight, Phone, Search, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ResponsiveSelect } from "@/components/ui/dropdown-menu";
 
 type Client = {
   id: string;
@@ -107,7 +108,7 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
               aria-hidden="true"
             />
             <input
-              className="h-10 w-full rounded-lg border border-slate-300 pl-9 pr-3 text-sm focus:border-teal-700 focus:ring-2 focus:ring-teal-700/10"
+              className="h-10 w-full rounded-full border border-slate-200 bg-slate-50 pl-9 pr-3 text-base focus:border-[#1B8754] focus:bg-white focus:outline-none sm:text-sm"
               placeholder="Search name, reference or postcode"
               value={search}
               onChange={(event) => {
@@ -117,23 +118,21 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
               }}
             />
           </label>
-          <label>
-            <span className="sr-only">Filter by status</span>
-            <select
-              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm sm:w-48"
-              value={status}
-              onChange={(event) => {
-                setLoading(true);
-                setPage(1);
-                setStatus(event.target.value);
-              }}
-            >
-              <option value="">Active clients</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-              <option value="ARCHIVED">Archived</option>
-            </select>
-          </label>
+          <ResponsiveSelect
+            label="Filter by status"
+            value={status}
+            onChange={(nextStatus) => {
+              setLoading(true);
+              setPage(1);
+              setStatus(nextStatus);
+            }}
+            options={[
+              { value: "", label: "Active clients" },
+              { value: "ACTIVE", label: "Active" },
+              { value: "INACTIVE", label: "Inactive" },
+              { value: "ARCHIVED", label: "Archived" },
+            ]}
+          />
         </div>
 
         {error ? (
@@ -166,7 +165,56 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
           </div>
         ) : (
           <>
-            <div className="overflow-x-auto">
+            {/* Mobile Stacked Cards (< md) */}
+            <div className="divide-y divide-slate-100 md:hidden">
+              {result.data.map((client) => (
+                <div key={client.id} className="flex items-center justify-between gap-3 p-4">
+                  <Link href={`/clients/${client.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#DCF0FE] text-xs font-bold text-[#0C4A6E]">
+                      {client.firstName.charAt(0)}
+                      {client.lastName.charAt(0)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900">
+                        {client.firstName} {client.lastName}
+                      </p>
+                      <p className="truncate text-xs text-slate-500">
+                        {client.clientReference}
+                        {client.postcode ? ` · ${client.postcode}` : ""}
+                      </p>
+                      <span
+                        className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          statusColors[client.status] ?? "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {statusLabel[client.status] ?? client.status}
+                      </span>
+                    </div>
+                  </Link>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {client.phone && (
+                      <a
+                        href={`tel:${client.phone}`}
+                        aria-label={`Call ${client.firstName}`}
+                        className="grid size-9 place-items-center rounded-full bg-[#DCF6E8] text-[#146C43]"
+                      >
+                        <Phone size={15} />
+                      </a>
+                    )}
+                    <Link
+                      href={`/clients/${client.id}`}
+                      aria-label={`View ${client.firstName}`}
+                      className="grid size-9 place-items-center rounded-full text-slate-400 hover:bg-slate-100"
+                    >
+                      <ChevronRight size={18} />
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table (md+) */}
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[680px] text-left">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>

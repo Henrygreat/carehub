@@ -4,7 +4,7 @@ import { auth, signOut } from "@/auth";
 import { db } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { resolveTenantContext } from "@/lib/tenant";
-import { DesktopSidebar, MobileNavDrawer } from "@/components/app-nav";
+import { DesktopSidebar, MobileNavigationShell } from "@/components/app-nav";
 
 export default async function ApplicationLayout({
   children,
@@ -51,7 +51,7 @@ export default async function ApplicationLayout({
     <div className="min-h-screen bg-[#F4F7F6] md:flex">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-[#1B8754] focus:px-4 py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-[#1B8754] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
       >
         Skip to main content
       </a>
@@ -61,11 +61,11 @@ export default async function ApplicationLayout({
 
       {/* Main Content Area */}
       <div className="min-w-0 flex-1">
-        <MobileNavDrawer {...navProps} />
+        <MobileNavigationShell {...navProps} />
 
         <main
           id="main-content"
-          className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+          className="mx-auto w-full max-w-[1400px] px-4 pt-5 pb-24 sm:px-6 md:py-8 lg:px-8"
         >
           {children}
         </main>
@@ -82,7 +82,7 @@ function SignOut() {
         await signOut({ redirectTo: "/login" });
       }}
     >
-      <button className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700">
+      <button className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-500 transition hover:bg-rose-50 hover:text-rose-700 md:min-h-0">
         <LogOut size={15} aria-hidden="true" />
         Sign out
       </button>

@@ -11,6 +11,7 @@ import {
   Search,
   User,
 } from "lucide-react";
+import { ResponsiveSelect } from "@/components/ui/dropdown-menu";
 
 type Incident = {
   id: string;
@@ -166,50 +167,53 @@ export function IncidentDirectory({ canCreate }: { canCreate: boolean }) {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      {/* Filters (bottom-sheet dropdowns on mobile, popovers on desktop) */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="relative min-w-[200px] flex-1 sm:max-w-sm">
+          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
-            type="text"
+            type="search"
             placeholder="Search incidents..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-4 text-sm focus:border-teal-500 focus:ring-1 focus:ring-teal-500"
+            className="h-10 w-full rounded-full border border-slate-200 bg-white pl-9 pr-4 text-base focus:border-[#1B8754] focus:outline-none sm:text-sm"
           />
         </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-        >
-          <option value="all">All statuses</option>
-          <option value="OPEN">Open</option>
-          <option value="UNDER_REVIEW">Under Review</option>
-          <option value="RESOLVED">Resolved</option>
-          <option value="CLOSED">Closed</option>
-        </select>
-        <select
-          value={severityFilter}
-          onChange={(e) => setSeverityFilter(e.target.value)}
-          className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-        >
-          <option value="all">All severities</option>
-          <option value="CRITICAL">Critical</option>
-          <option value="HIGH">High</option>
-          <option value="MEDIUM">Medium</option>
-          <option value="LOW">Low</option>
-        </select>
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="h-10 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-        >
-          <option value="all">All categories</option>
-          {Object.entries(categoryLabels).map(([value, label]) => (
-            <option key={value} value={value}>{label}</option>
-          ))}
-        </select>
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
+          <ResponsiveSelect
+            label="Status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: "all", label: "All statuses" },
+              { value: "OPEN", label: "Open" },
+              { value: "UNDER_REVIEW", label: "Under Review" },
+              { value: "RESOLVED", label: "Resolved" },
+              { value: "CLOSED", label: "Closed" },
+            ]}
+          />
+          <ResponsiveSelect
+            label="Severity"
+            value={severityFilter}
+            onChange={setSeverityFilter}
+            options={[
+              { value: "all", label: "All severities" },
+              { value: "CRITICAL", label: "Critical" },
+              { value: "HIGH", label: "High" },
+              { value: "MEDIUM", label: "Medium" },
+              { value: "LOW", label: "Low" },
+            ]}
+          />
+          <ResponsiveSelect
+            label="Category"
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            options={[
+              { value: "all", label: "All categories" },
+              ...Object.entries(categoryLabels).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+        </div>
       </div>
 
       {error && (
