@@ -1,5 +1,11 @@
+import type { Metadata } from "next";
 import { AuthCard } from "@/components/auth-card";
 import { InvitationAcceptForm } from "@/components/auth-forms";
+
+export const metadata: Metadata = {
+  title: "Accept Team Invitation",
+  robots: { index: false, follow: false },
+};
 
 export default async function InvitationPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

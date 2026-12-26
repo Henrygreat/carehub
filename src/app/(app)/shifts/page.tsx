@@ -1,7 +1,11 @@
+import type { Metadata } from "next";
 import { assertPermission } from "@/lib/permissions";
 import { resolveTenantContext } from "@/lib/tenant";
 import { ShiftCalendar } from "@/components/shift-calendar";
 
+export const metadata: Metadata = {
+  title: "Shifts",
+};
 export const dynamic = "force-dynamic";
 
 export default async function ShiftsPage() {

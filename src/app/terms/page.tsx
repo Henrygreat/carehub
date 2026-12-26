@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { FileText } from "lucide-react";
+import { EnCareLogo } from "@/components/encare-logo";
 import { brand } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
-  description: `Platform Terms of Service for ${brand.name} care provider organisations.`,
+  description: `Platform Terms of Service for UK care provider organisations using ${brand.name}.`,
+  alternates: { canonical: "/terms" },
 };
 
 export default function TermsPage() {
@@ -13,14 +15,8 @@ export default function TermsPage() {
     <div className="min-h-screen bg-[#F4F7F6]">
       <header className="border-b border-slate-200/80 bg-white">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
-          <Link href="/login" className="flex items-center gap-2.5">
-            <span
-              className="grid size-9 place-items-center rounded-xl text-sm font-bold text-white"
-              style={{ background: "linear-gradient(135deg, #1B8754, #237E78)" }}
-            >
-              E
-            </span>
-            <span className="text-sm font-bold text-slate-900">{brand.name}</span>
+          <Link href="/" className="flex items-center">
+            <EnCareLogo variant="full" height={32} priority />
           </Link>
           <Link
             href="/apply"

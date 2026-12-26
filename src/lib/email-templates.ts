@@ -19,8 +19,8 @@ type OrganisationInvitationTemplateInput = {
   expiresAt: Date;
 };
 
-const navy = "#102b3a";
-const teal = "#0f766e";
+const navy = "#0E2F2D";
+const teal = "#237E78";
 const muted = "#52616d";
 
 export function renderInvitationEmail(input: InvitationTemplateInput): TemplateResult {
@@ -135,7 +135,9 @@ function emailLayout(input: {
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e2e8ec;border-radius:16px;overflow:hidden;">
           <tr><td style="padding:28px 36px;background:${navy};">
             <table role="presentation" cellspacing="0" cellpadding="0"><tr>
-              <td align="center" valign="middle" width="38" height="38" style="width:38px;height:38px;border-radius:11px;background:${teal};color:#ffffff;font-size:18px;font-weight:bold;">E</td>
+              <td align="center" valign="middle" width="38" height="38" style="width:38px;height:38px;border-radius:10px;background:${teal};color:#ffffff;font-size:18px;font-weight:bold;">
+                <img src="${escapeHtml((process.env.APP_URL || "https://app.myencare.com").replace(/\/$/, ""))}/icon-192.png" alt="EnCare" width="38" height="38" style="display:block;width:38px;height:38px;border-radius:10px;border:0;" />
+              </td>
               <td style="padding-left:12px;color:#ffffff;font-size:16px;font-weight:700;letter-spacing:-0.2px;">EnCare</td>
             </tr></table>
           </td></tr>

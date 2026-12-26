@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import type { Role } from "@prisma/client";
 import { hasPermission } from "@/lib/permissions";
+import { EnCareLogo } from "@/components/encare-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type NavLinkItem = {
@@ -218,7 +219,6 @@ function SidebarContent({
   unreadNotifications,
   openIncidents,
   orgName,
-  brandColour,
   userName,
   signOutSlot,
   onNavigate,
@@ -317,19 +317,12 @@ function SidebarContent({
             onClick={onNavigate}
             className="flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 transition hover:bg-slate-50"
           >
-            <span
-              className="grid size-10 shrink-0 place-items-center rounded-xl text-base font-bold text-white shadow-sm"
-              style={{
-                background: `linear-gradient(135deg, ${brandColour || "#1B8754"}, #237E78)`,
-              }}
-            >
-              E
-            </span>
+            <EnCareLogo variant="icon" height={40} priority className="rounded-xl shadow-xs" />
             <div className="min-w-0">
               <p className="truncate text-sm font-bold tracking-tight text-slate-900">
                 {orgName}
               </p>
-              <p className="text-[11px] font-medium text-emerald-700">Domiciliary Care</p>
+              <p className="text-[11px] font-medium text-[#237E78]">EnCare · Domiciliary Care</p>
             </div>
           </Link>
 

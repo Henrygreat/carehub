@@ -1,8 +1,21 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { auth, signOut } from "@/auth";
 import { db } from "@/lib/db";
 import { PlatformAdminShell } from "@/components/platform-admin/platform-admin-shell";
+
+export const metadata: Metadata = {
+  title: {
+    default: "Platform Admin",
+    template: "%s | EnCare Platform Admin",
+  },
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+  },
+};
 
 export default async function PlatformAdminLayout({
   children,

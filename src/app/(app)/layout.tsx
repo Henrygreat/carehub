@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { auth, signOut } from "@/auth";
@@ -5,6 +6,14 @@ import { db } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
 import { resolveTenantContext } from "@/lib/tenant";
 import { DesktopSidebar, MobileNavigationShell } from "@/components/app-nav";
+
+export const metadata: Metadata = {
+  robots: {
+    index: false,
+    follow: false,
+    nocache: true,
+  },
+};
 
 export default async function ApplicationLayout({
   children,

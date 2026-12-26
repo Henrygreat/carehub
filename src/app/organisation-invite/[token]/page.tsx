@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import { AuthCard } from "@/components/auth-card";
 import { OrganisationInvitationAcceptForm } from "@/components/organisation-invitation-accept-form";
 import { brand } from "@/lib/brand";
+
+export const metadata: Metadata = {
+  title: "Set Up Your Organisation",
+  robots: { index: false, follow: false },
+};
 
 export default async function OrganisationInvitationPage({
   params,

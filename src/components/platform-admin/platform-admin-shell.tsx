@@ -14,12 +14,12 @@ import {
   Rocket,
   Search,
   Settings,
-  Shield,
   Sparkles,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
+import { EnCareLogo } from "@/components/encare-logo";
 
 interface PlatformAdminShellProps {
   userName: string;
@@ -229,17 +229,10 @@ export function PlatformAdminShell({
               <Menu size={18} />
             </button>
             <Link href="/platform-admin" className="flex items-center gap-2.5">
-              <span className="grid size-9 place-items-center rounded-full bg-[#F18D68] text-white shadow-sm">
-                <Shield size={17} aria-hidden="true" />
+              <EnCareLogo variant="full" height={32} priority />
+              <span className="hidden rounded-full bg-[#ECEBFF] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#5B61A6] sm:inline-block">
+                Platform Admin
               </span>
-              <div className="leading-tight">
-                <span className="text-base font-bold tracking-tight text-slate-900">
-                  EnCare<span className="text-[#F18D68]">.</span>
-                </span>
-                <span className="ml-2 hidden rounded-full bg-[#ECEBFF] px-2 py-0.5 text-[10px] font-semibold text-[#5B61A6] sm:inline-block">
-                  Platform Admin
-                </span>
-              </div>
             </Link>
           </div>
 
@@ -323,11 +316,8 @@ export function PlatformAdminShell({
             />
             <div className="fixed inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-[#F4F5FA] shadow-2xl">
               <div className="flex h-16 items-center justify-between border-b border-slate-200/70 bg-white px-4">
-                <span className="flex items-center gap-2 font-bold text-slate-900">
-                  <span className="grid size-8 place-items-center rounded-full bg-[#F18D68] text-white">
-                    <Shield size={15} />
-                  </span>
-                  EnCare Platform
+                <span className="flex items-center gap-2">
+                  <EnCareLogo variant="full" height={28} />
                 </span>
                 <button
                   type="button"

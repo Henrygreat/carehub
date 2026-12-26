@@ -2,12 +2,20 @@ import { Metadata } from "next";
 import Link from "next/link";
 import { Building2, ShieldCheck } from "lucide-react";
 import { ApplicationForm } from "@/components/application-form";
+import { EnCareLogo } from "@/components/encare-logo";
 import { brand } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: "Register Your Care Organisation",
   description:
-    "Apply to join EnCare — the modern care management platform for UK domiciliary care providers.",
+    "Apply to join EnCare — the CQC-ready UK domiciliary care management platform for smart staff rostering, digital eMAR, and live GPS call monitoring.",
+  alternates: { canonical: "/apply" },
+  openGraph: {
+    title: "Register Your Care Organisation | EnCare",
+    description:
+      "Apply to onboard your UK home care agency onto EnCare with smart rostering, eMAR, and CQC compliance exports.",
+    url: "/apply",
+  },
 };
 
 export default function ApplyPage() {
@@ -16,16 +24,8 @@ export default function ApplyPage() {
       {/* Header */}
       <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:px-6">
-          <Link href="/login" className="flex items-center gap-3">
-            <span
-              className="grid size-9 place-items-center rounded-xl text-base font-bold text-white shadow-sm"
-              style={{ background: "linear-gradient(135deg, #1B8754, #237E78)" }}
-            >
-              E
-            </span>
-            <span className="text-[15px] font-bold tracking-tight text-slate-900">
-              {brand.name}
-            </span>
+          <Link href="/" className="flex items-center">
+            <EnCareLogo variant="full" height={34} priority />
           </Link>
           <Link
             href="/login"

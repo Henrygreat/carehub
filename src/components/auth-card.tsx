@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { brand } from "@/lib/brand";
+import { EnCareLogo } from "@/components/encare-logo";
 
 export function AuthCard({
   eyebrow,
@@ -16,16 +17,8 @@ export function AuthCard({
     <main className="grid min-h-screen place-items-center bg-[#F4F7F6] px-4 py-10">
       <div className="w-full max-w-md">
         {/* Logo */}
-        <Link href="/login" className="mb-7 flex items-center justify-center gap-3">
-          <span
-            className="grid size-10 place-items-center rounded-xl font-bold text-white shadow-sm"
-            style={{ background: "linear-gradient(135deg, #1B8754, #237E78)" }}
-          >
-            E
-          </span>
-          <span className="text-lg font-bold tracking-tight text-slate-900">
-            {brand.name}
-          </span>
+        <Link href="/" className="mb-7 flex items-center justify-center">
+          <EnCareLogo variant="full" height={40} priority />
         </Link>
 
         {/* Card */}
@@ -43,11 +36,11 @@ export function AuthCard({
         {/* Footer */}
         <p className="mt-6 text-center text-xs text-slate-400">
           {brand.tagline} ·{" "}
-          <Link href="/privacy" className="hover:text-[#1B8754]">
+          <Link href="/privacy" className="hover:text-[#237E78]">
             Privacy
           </Link>{" "}
           ·{" "}
-          <Link href="/terms" className="hover:text-[#1B8754]">
+          <Link href="/terms" className="hover:text-[#237E78]">
             Terms
           </Link>
         </p>
