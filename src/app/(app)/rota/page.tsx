@@ -25,27 +25,48 @@ export default async function RotaPage() {
   const canManage = hasPermission(membership.role, "rota:manage");
   const canCreateVisit = hasPermission(membership.role, "visits:create");
 
-  // Fetch active staff with jobTitle for the swimlane timeline
-  const staffList = await db.staffProfile.findMany({
-    where: {
-      organisationId: context.organisation.id,
-      employmentStatus: "ACTIVE",
-    },
-    select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      employeeNumber: true,
-      jobTitle: true,
-    },
-    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-  });
+  const [staffList, clientList] = await Promise.all([
+    db.staffProfile.findMany({
+      where: {
+        organisationId: context.organisation.id,
+        employmentStatus: "ACTIVE",
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        employeeNumber: true,
+        jobTitle: true,
+        contractedWeeklyHours: true,
+      },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    }),
+    canCreateVisit
+      ? db.client.findMany({
+          where: {
+            organisationId: context.organisation.id,
+            status: "ACTIVE",
+          },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            postcode: true,
+          },
+          orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+        })
+      : Promise.resolve([]),
+  ]);
 
   return (
     <RotaCalendar
       canManage={canManage}
       canCreateVisit={canCreateVisit}
-      staffList={staffList}
+      staffList={staffList.map((s) => ({
+        ...s,
+        contractedWeeklyHours: Number(s.contractedWeeklyHours ?? 37.5),
+      }))}
+      clientList={clientList}
     />
   );
 }

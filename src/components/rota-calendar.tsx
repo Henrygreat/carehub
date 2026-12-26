@@ -4,18 +4,28 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   Calendar,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   GripVertical,
   MapPin,
   Palmtree,
   Plus,
   Search,
+  Sparkles,
   User,
   Users,
 } from "lucide-react";
+import {
+  AutoAssignModal,
+  CopyRotaModal,
+  QuickVisitModal,
+  SuggestCarerModal,
+  type RotaClientOption,
+} from "@/components/rota-tools-modals";
 
 type Visit = {
   id: string;
@@ -68,6 +78,7 @@ type RotaData = {
   visits: Visit[];
   shifts: Shift[];
   absences: Absence[];
+  weeklyCapacity?: Record<string, { scheduledHours: number; contractedHours: number }>;
 };
 
 type StaffProfile = {
@@ -76,6 +87,7 @@ type StaffProfile = {
   lastName: string;
   employeeNumber: string | null;
   jobTitle?: string | null;
+  contractedWeeklyHours?: number;
 };
 
 type ViewMode = "day" | "week" | "month" | "list";
@@ -182,12 +194,14 @@ interface RotaCalendarProps {
   canManage: boolean;
   canCreateVisit?: boolean;
   staffList?: StaffProfile[];
+  clientList?: RotaClientOption[];
 }
 
 export function RotaCalendar({
   canManage,
   canCreateVisit = false,
   staffList = [],
+  clientList = [],
 }: RotaCalendarProps) {
   const [viewMode, setViewMode] = useState<ViewMode>("day");
   const [groupMode, setGroupMode] = useState<GroupMode>("staff");
@@ -214,6 +228,16 @@ export function RotaCalendar({
   const [rescheduleError, setRescheduleError] = useState("");
   const [rescheduleLoading, setRescheduleLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  // Competitor-inspired quick-setup & smart-matching modals
+  const [quickVisitState, setQuickVisitState] = useState<{
+    open: boolean;
+    startTime: string;
+    staffId: string;
+  }>({ open: false, startTime: "09:00", staffId: "" });
+  const [copyModalOpen, setCopyModalOpen] = useState(false);
+  const [autoAssignOpen, setAutoAssignOpen] = useState(false);
+  const [suggestVisit, setSuggestVisit] = useState<Visit | null>(null);
 
   // Tick live "Now" indicator every 60s
   useEffect(() => {
@@ -508,7 +532,32 @@ export function RotaCalendar({
           const d = new Date(currentDayKey);
           return d >= new Date(a.startDate) && d <= new Date(a.endDate);
         });
-        return { staff, visits, totalHours: Math.round((totalMins / 60) * 10) / 10, absence };
+        const sortedVisits = [...visits].sort((a, b) =>
+          a.scheduledStartStr.localeCompare(b.scheduledStartStr)
+        );
+        // Detect tight travel gaps (< 10 mins between visits for different clients)
+        let tightGapCount = 0;
+        for (let i = 1; i < sortedVisits.length; i++) {
+          const prev = sortedVisits[i - 1];
+          const curr = sortedVisits[i];
+          if (prev.client.id !== curr.client.id) {
+            const gap =
+              parseHmToMinutes(curr.scheduledStartStr) - parseHmToMinutes(prev.scheduledEndStr);
+            if (gap >= 0 && gap < 10) tightGapCount++;
+          }
+        }
+        const weeklyCap = data.weeklyCapacity?.[staff.id] ?? {
+          scheduledHours: Math.round((totalMins / 60) * 10) / 10,
+          contractedHours: staff.contractedWeeklyHours ?? 37.5,
+        };
+        return {
+          staff,
+          visits: sortedVisits,
+          totalHours: Math.round((totalMins / 60) * 10) / 10,
+          weeklyCap,
+          tightGapCount,
+          absence,
+        };
       })
       .filter((row) => {
         if (withVisitsOnly && row.visits.length === 0) return false;
@@ -577,22 +626,35 @@ export function RotaCalendar({
           <p className="mt-0.5 text-sm text-slate-500">{headerSubtitle}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && canCreateVisit && (
+            <button
+              type="button"
+              onClick={() => setCopyModalOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-sky-200 bg-[#DCF0FE] px-3.5 text-xs font-semibold text-[#0C4A6E] shadow-2xs transition hover:bg-[#c8e6fc]"
+            >
+              <Copy size={14} aria-hidden="true" /> Copy week
+            </button>
+          )}
+          {canManage && kpi.openShifts > 0 && (
+            <button
+              type="button"
+              onClick={() => setAutoAssignOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-violet-200 bg-[#ECE6FE] px-3.5 text-xs font-semibold text-[#4C1D95] shadow-2xs transition hover:bg-[#ddd3fc]"
+            >
+              <Sparkles size={14} aria-hidden="true" /> Auto-fill ({kpi.openShifts})
+            </button>
+          )}
           {canCreateVisit && (
-            <>
-              <Link
-                href="/visits/new"
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 shadow-xs transition hover:bg-slate-50"
-              >
-                Quick visit
-              </Link>
-              <Link
-                href="/visits/new"
-                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
-              >
-                <Plus size={15} aria-hidden="true" /> Schedule visit
-              </Link>
-            </>
+            <button
+              type="button"
+              onClick={() =>
+                setQuickVisitState({ open: true, startTime: "09:00", staffId: "" })
+              }
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
+            >
+              <Plus size={15} aria-hidden="true" /> Quick visit
+            </button>
           )}
         </div>
       </header>
@@ -889,22 +951,25 @@ export function RotaCalendar({
                       const pos = getVisitPositionStyle(visit);
                       if (!pos) return null;
                       return (
-                        <Link
+                        <button
                           key={visit.id}
-                          href={`/visits/${visit.id}`}
+                          type="button"
                           draggable={canManage}
                           onDragStart={(e) => handleDragStart(e, visit)}
+                          onClick={() =>
+                            canManage ? setSuggestVisit(visit) : undefined
+                          }
                           style={pos}
-                          title={`${visit.client.firstName} ${visit.client.lastName} (${visit.scheduledStartStr}–${visit.scheduledEndStr})`}
-                          className="absolute top-2 bottom-2 z-10 flex flex-col justify-center overflow-hidden rounded-xl border border-amber-300 bg-[#FEF0B8] px-2.5 text-amber-950 shadow-2xs transition hover:z-20 hover:shadow-md"
+                          title={`Click to smart-assign ${visit.client.firstName} ${visit.client.lastName} (${visit.scheduledStartStr}–${visit.scheduledEndStr})`}
+                          className="absolute top-2 bottom-2 z-10 flex flex-col justify-center overflow-hidden rounded-xl border border-amber-300 bg-[#FEF0B8] px-2.5 text-left text-amber-950 shadow-2xs transition hover:z-20 hover:shadow-md"
                         >
                           <p className="truncate text-xs font-bold">
                             {visit.client.firstName} {visit.client.lastName}
                           </p>
-                          <p className="truncate text-[10px] opacity-80">
-                            {visit.scheduledStartStr} to {visit.scheduledEndStr}
+                          <p className="truncate text-[10px] opacity-85">
+                            {visit.scheduledStartStr}–{visit.scheduledEndStr} · Tap to assign
                           </p>
-                        </Link>
+                        </button>
                       );
                     })}
                   </div>
@@ -918,7 +983,19 @@ export function RotaCalendar({
                     No staff match your current filter.
                   </p>
                 ) : (
-                  staffRows.map(({ staff, visits, totalHours, absence }) => (
+                  staffRows.map(({ staff, visits, totalHours, weeklyCap, tightGapCount, absence }) => {
+                    const capPct =
+                      weeklyCap.contractedHours > 0
+                        ? Math.min(100, Math.round((weeklyCap.scheduledHours / weeklyCap.contractedHours) * 100))
+                        : 0;
+                    const capColor =
+                      weeklyCap.scheduledHours > weeklyCap.contractedHours
+                        ? "bg-rose-500"
+                        : capPct >= 85
+                          ? "bg-amber-500"
+                          : "bg-[#1B8754]";
+
+                    return (
                     <div
                       key={staff.id}
                       onDragOver={handleDragOver}
@@ -939,14 +1016,28 @@ export function RotaCalendar({
                           {staff.firstName.charAt(0)}
                           {staff.lastName.charAt(0)}
                         </span>
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-semibold text-slate-900 sm:text-sm">
                             {staff.firstName} {staff.lastName}
                           </p>
                           <p className="truncate text-[10px] text-slate-500 sm:text-[11px]">
-                            <span className="hidden sm:inline">{staff.jobTitle || "Care Assistant"} · </span>
-                            <span className="font-semibold text-[#1B8754]">{totalHours}h</span>
+                            <span className="font-semibold text-[#1B8754]">{totalHours}h</span> today
+                            <span className="hidden sm:inline">
+                              {" "}· {weeklyCap.scheduledHours}/{weeklyCap.contractedHours}h wk
+                            </span>
                           </p>
+                          {/* Weekly Capacity Bar */}
+                          <div className="mt-1 hidden h-1.5 w-full overflow-hidden rounded-full bg-slate-100 sm:block">
+                            <div
+                              style={{ width: `${capPct}%` }}
+                              className={`h-full rounded-full transition-all ${capColor}`}
+                            />
+                          </div>
+                          {tightGapCount > 0 && (
+                            <span className="mt-1 inline-flex items-center gap-0.5 rounded-full bg-rose-50 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">
+                              <AlertTriangle size={9} /> {tightGapCount} tight travel
+                            </span>
+                          )}
                           {absence && (
                             <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
                               <Palmtree size={10} /> {absenceTypeLabels[absence.type] ?? absence.type}
@@ -955,12 +1046,30 @@ export function RotaCalendar({
                         </div>
                       </div>
 
-                      <div className="relative min-h-[68px] flex-1">
-                        <div className="pointer-events-none absolute inset-0 flex">
+                      <div className="relative min-h-[72px] flex-1">
+                        {/* Clickable Empty Hour Slots (Click-to-Schedule like Birdie & RotaCloud!) */}
+                        <div className="absolute inset-0 flex">
                           {hoursList.map((hr) => (
-                            <div
+                            <button
                               key={hr}
-                              className="flex-1 border-r border-slate-100 last:border-r-0"
+                              type="button"
+                              disabled={!canCreateVisit}
+                              title={
+                                canCreateVisit
+                                  ? `Click to schedule ${staff.firstName} at ${String(hr).padStart(2, "0")}:00`
+                                  : undefined
+                              }
+                              onClick={() =>
+                                canCreateVisit &&
+                                setQuickVisitState({
+                                  open: true,
+                                  startTime: `${String(hr).padStart(2, "0")}:00`,
+                                  staffId: staff.id,
+                                })
+                              }
+                              className={`flex-1 border-r border-slate-100 last:border-r-0 ${
+                                canCreateVisit ? "transition hover:bg-[#DCF6E8]/40" : ""
+                              }`}
                             />
                           ))}
                         </div>
@@ -1000,7 +1109,8 @@ export function RotaCalendar({
                         })}
                       </div>
                     </div>
-                  ))
+                  );
+                  })
                 )
               ) : clientRows.length === 0 ? (
                 <p className="p-10 text-center text-sm text-slate-500">
@@ -1325,6 +1435,39 @@ export function RotaCalendar({
           </div>
         </section>
       )}
+
+      {/* Quick Visit, Copy Week, Smart Auto-Assign & Carer Suggestion Modals */}
+      <QuickVisitModal
+        open={quickVisitState.open}
+        onClose={() => setQuickVisitState((s) => ({ ...s, open: false }))}
+        onCreated={() => setRefreshKey((k) => k + 1)}
+        clients={clientList}
+        staffList={staffList}
+        initialDate={currentDayKey}
+        initialStartTime={quickVisitState.startTime}
+        initialStaffId={quickVisitState.staffId}
+      />
+
+      <CopyRotaModal
+        open={copyModalOpen}
+        onClose={() => setCopyModalOpen(false)}
+        onCopied={() => setRefreshKey((k) => k + 1)}
+        currentDateKey={currentDayKey}
+      />
+
+      <AutoAssignModal
+        open={autoAssignOpen}
+        onClose={() => setAutoAssignOpen(false)}
+        onApplied={() => setRefreshKey((k) => k + 1)}
+        startDate={startDate.toISOString().split("T")[0]}
+        endDate={endDate.toISOString().split("T")[0]}
+      />
+
+      <SuggestCarerModal
+        visit={suggestVisit}
+        onClose={() => setSuggestVisit(null)}
+        onAssigned={() => setRefreshKey((k) => k + 1)}
+      />
 
       {/* Reschedule / Reassign Confirmation Modal (Bottom Sheet on mobile) */}
       {rescheduleModal && (

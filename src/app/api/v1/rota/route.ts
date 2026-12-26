@@ -179,6 +179,54 @@ export async function GET(request: Request) {
       },
     });
 
+    // Compute weekly scheduled hours vs contracted hours for capacity bars
+    const weekStart = new Date(startDate);
+    const dow = weekStart.getDay();
+    weekStart.setDate(weekStart.getDate() + (dow === 0 ? -6 : 1 - dow));
+    weekStart.setHours(0, 0, 0, 0);
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekStart.getDate() + 7);
+
+    const weeklyCapacity: Record<string, { scheduledHours: number; contractedHours: number }> = {};
+    if (context.membership.role !== "CARE_WORKER") {
+      const [staffCapacities, weekVisits] = await Promise.all([
+        db.staffProfile.findMany({
+          where: { organisationId: context.organisation.id, employmentStatus: "ACTIVE" },
+          select: { id: true, contractedWeeklyHours: true },
+        }),
+        db.careVisit.findMany({
+          where: {
+            organisationId: context.organisation.id,
+            scheduledDate: { gte: weekStart, lt: weekEnd },
+            status: { in: ["SCHEDULED", "IN_PROGRESS", "COMPLETED"] },
+            staffProfileId: { not: null },
+          },
+          select: { staffProfileId: true, scheduledStart: true, scheduledEnd: true },
+        }),
+      ]);
+
+      for (const s of staffCapacities) {
+        weeklyCapacity[s.id] = {
+          scheduledHours: 0,
+          contractedHours: Number(s.contractedWeeklyHours ?? 0),
+        };
+      }
+      for (const wv of weekVisits) {
+        if (!wv.staffProfileId) continue;
+        if (!weeklyCapacity[wv.staffProfileId]) {
+          weeklyCapacity[wv.staffProfileId] = { scheduledHours: 0, contractedHours: 37.5 };
+        }
+        const mins = Math.max(
+          0,
+          Math.round((wv.scheduledEnd.getTime() - wv.scheduledStart.getTime()) / 60000)
+        );
+        weeklyCapacity[wv.staffProfileId].scheduledHours += mins / 60;
+      }
+      for (const id of Object.keys(weeklyCapacity)) {
+        weeklyCapacity[id].scheduledHours = Math.round(weeklyCapacity[id].scheduledHours * 10) / 10;
+      }
+    }
+
     return privateJson({
       data: {
         visits: visits.map((v) => ({
@@ -192,6 +240,7 @@ export async function GET(request: Request) {
           scheduledEndStr: s.scheduledEnd.toTimeString().slice(0, 5),
         })),
         absences,
+        weeklyCapacity,
       },
     });
   } catch (error) {
@@ -265,8 +314,8 @@ export async function PUT(request: Request) {
       assertPermission(context.membership, "scheduling:override");
     }
 
-    // Check for conflicts if assigning to staff
-    const assignedStaffId = staffProfileId ?? visit.staffProfileId;
+    // Check for conflicts if assigning to staff (explicit null unassigns to Open Shift)
+    const assignedStaffId = staffProfileId === undefined ? visit.staffProfileId : staffProfileId;
     let conflicts: Awaited<ReturnType<typeof checkSchedulingConflicts>> = [];
 
     if (assignedStaffId) {
@@ -296,7 +345,7 @@ export async function PUT(request: Request) {
           scheduledDate,
           scheduledStart: newStartTime,
           scheduledEnd: newEndTime,
-          staffProfileId: staffProfileId ?? visit.staffProfileId,
+          staffProfileId: assignedStaffId,
         },
       });
 
