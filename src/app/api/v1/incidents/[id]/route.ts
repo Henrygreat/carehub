@@ -47,6 +47,11 @@ export async function GET(
         followUpNotes: true,
         resolutionNotes: true,
         resolvedAt: true,
+        bodyMapMarkers: true,
+        safeguardingReferred: true,
+        cqcNotifiable: true,
+        riddorReportable: true,
+        familyNotifiedAt: true,
         createdAt: true,
         updatedAt: true,
         reportedById: true,
@@ -157,6 +162,21 @@ export async function PATCH(
         if (input.resolutionNotes !== undefined) {
           updateData.resolutionNotes = input.resolutionNotes;
         }
+        if (input.bodyMapMarkers !== undefined) {
+          updateData.bodyMapMarkers = input.bodyMapMarkers;
+        }
+        if (input.safeguardingReferred !== undefined) {
+          updateData.safeguardingReferred = input.safeguardingReferred;
+        }
+        if (input.cqcNotifiable !== undefined) {
+          updateData.cqcNotifiable = input.cqcNotifiable;
+        }
+        if (input.riddorReportable !== undefined) {
+          updateData.riddorReportable = input.riddorReportable;
+        }
+        if (input.familyNotifiedAt !== undefined) {
+          updateData.familyNotifiedAt = input.familyNotifiedAt;
+        }
 
         // Set resolvedAt when status changes to RESOLVED or CLOSED
         if (input.status === "RESOLVED" || input.status === "CLOSED") {
@@ -233,6 +253,13 @@ export async function PATCH(
         if (input.immediateAction !== undefined) updateData.immediateAction = input.immediateAction;
         if (input.followUpRequired !== undefined) updateData.followUpRequired = input.followUpRequired;
         if (input.followUpNotes !== undefined) updateData.followUpNotes = input.followUpNotes;
+        if (input.bodyMapMarkers !== undefined) updateData.bodyMapMarkers = input.bodyMapMarkers;
+        if (input.safeguardingReferred !== undefined) {
+          updateData.safeguardingReferred = input.safeguardingReferred;
+        }
+        if (input.cqcNotifiable !== undefined) updateData.cqcNotifiable = input.cqcNotifiable;
+        if (input.riddorReportable !== undefined) updateData.riddorReportable = input.riddorReportable;
+        if (input.familyNotifiedAt !== undefined) updateData.familyNotifiedAt = input.familyNotifiedAt;
 
         const updated = await transaction.incident.update({
           where: { id },
@@ -271,3 +298,5 @@ export async function PATCH(
     return jsonError(error);
   }
 }
+
+export const PUT = PATCH;

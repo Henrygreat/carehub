@@ -10,7 +10,9 @@ import {
   Clock,
   MapPin,
   MessageSquare,
+  Navigation,
   Phone,
+  Pill,
   Play,
   Square,
   User,
@@ -74,6 +76,11 @@ type VisitData = {
   scheduledEnd: string;
   actualStart?: string | null;
   actualEnd?: string | null;
+  checkInLat?: number | null;
+  checkInLng?: number | null;
+  checkOutLat?: number | null;
+  checkOutLng?: number | null;
+  ecmVarianceMinutes?: number | null;
   status: string;
   visitType?: string | null;
   notes?: string | null;
@@ -152,6 +159,8 @@ export function VisitDetail({ id }: { id: string }) {
   const [noteIsIncident, setNoteIsIncident] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [missReason, setMissReason] = useState("");
+  const [showMissModal, setShowMissModal] = useState(false);
   const [taskData, setTaskData] = useState<TaskCompletionData | null>(null);
   const [taskUpdates, setTaskUpdates] = useState<Record<string, { completed: boolean; unableToComplete: boolean; notes: string; reason: string }>>({});
 
@@ -262,13 +271,29 @@ export function VisitDetail({ id }: { id: string }) {
     load();
   }, [id]);
 
+  async function getOptionalCoords(): Promise<{ latitude?: number; longitude?: number }> {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) return {};
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            latitude: Number(pos.coords.latitude.toFixed(6)),
+            longitude: Number(pos.coords.longitude.toFixed(6)),
+          }),
+        () => resolve({}),
+        { enableHighAccuracy: true, timeout: 3000, maximumAge: 60000 }
+      );
+    });
+  }
+
   async function startVisit() {
     setActionBusy(true);
     try {
+      const coords = await getOptionalCoords();
       const response = await fetch(`/api/v1/visits/${id}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(coords),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Unable to start visit.");
@@ -283,16 +308,41 @@ export function VisitDetail({ id }: { id: string }) {
   async function completeVisit() {
     setActionBusy(true);
     try {
+      const coords = await getOptionalCoords();
       const response = await fetch(`/api/v1/visits/${id}/complete`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(coords),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Unable to complete visit.");
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to complete visit.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  async function markVisitMissed() {
+    if (!missReason.trim()) {
+      setError("Please provide a reason for marking this visit missed.");
+      return;
+    }
+    setActionBusy(true);
+    try {
+      const response = await fetch(`/api/v1/visits/${id}/miss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: missReason }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "Unable to mark visit missed.");
+      setShowMissModal(false);
+      setMissReason("");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to mark visit missed.");
     } finally {
       setActionBusy(false);
     }
@@ -440,13 +490,32 @@ export function VisitDetail({ id }: { id: string }) {
           {visit.actualStart && (
             <div>
               <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Actual start</dt>
-              <dd className="mt-1 text-sm text-slate-900">{formatDateTime(visit.actualStart)}</dd>
+              <dd className="mt-1 text-sm text-slate-900">
+                {formatDateTime(visit.actualStart)}
+                {visit.checkInLat != null && visit.checkInLng != null && (
+                  <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700">
+                    <Navigation size={11} /> GPS verified
+                  </span>
+                )}
+              </dd>
             </div>
           )}
           {visit.actualEnd && (
             <div>
               <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Actual end</dt>
-              <dd className="mt-1 text-sm text-slate-900">{formatDateTime(visit.actualEnd)}</dd>
+              <dd className="mt-1 text-sm text-slate-900">
+                {formatDateTime(visit.actualEnd)}
+                {visit.checkOutLat != null && visit.checkOutLng != null && (
+                  <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700">
+                    <Navigation size={11} /> GPS verified
+                  </span>
+                )}
+                {visit.ecmVarianceMinutes != null && (
+                  <span className="ml-2 text-xs text-slate-500">
+                    ({visit.ecmVarianceMinutes >= 0 ? `+${visit.ecmVarianceMinutes}` : visit.ecmVarianceMinutes} min variance)
+                  </span>
+                )}
+              </dd>
             </div>
           )}
         </dl>
@@ -487,6 +556,15 @@ export function VisitDetail({ id }: { id: string }) {
           )}
           {["SCHEDULED", "IN_PROGRESS"].includes(visit.status) && canManage && (
             <button
+              onClick={() => setShowMissModal(true)}
+              disabled={actionBusy}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-amber-300 px-4 text-sm font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-60"
+            >
+              <AlertTriangle size={16} /> Mark missed
+            </button>
+          )}
+          {["SCHEDULED", "IN_PROGRESS"].includes(visit.status) && canManage && (
+            <button
               onClick={() => setShowCancelModal(true)}
               disabled={actionBusy}
               className="inline-flex h-10 items-center gap-2 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60"
@@ -502,6 +580,18 @@ export function VisitDetail({ id }: { id: string }) {
               Edit visit
             </Link>
           )}
+          <Link
+            href={`/medications?clientId=${visit.client.id}`}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-teal-200 bg-teal-50/50 px-4 text-sm font-semibold text-teal-800 hover:bg-teal-50"
+          >
+            <Pill size={16} /> Record eMAR
+          </Link>
+          <Link
+            href={`/incidents/new?clientId=${visit.client.id}&visitId=${visit.id}`}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <AlertTriangle size={16} /> Report incident
+          </Link>
         </div>
       </section>
 
@@ -757,6 +847,43 @@ export function VisitDetail({ id }: { id: string }) {
           <p className="mt-4 text-sm text-slate-500">No notes recorded for this visit.</p>
         )}
       </section>
+
+      {/* Missed Visit Modal */}
+      {showMissModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-semibold text-slate-900">Mark visit as missed</h3>
+            <p className="mt-2 text-sm text-slate-600">
+              Record why this care visit could not be delivered. This is logged for CQC compliance.
+            </p>
+            <textarea
+              className="mt-4 w-full rounded-lg border border-slate-300 p-3 text-sm"
+              rows={3}
+              placeholder="e.g. Client did not answer door after welfare check..."
+              value={missReason}
+              onChange={(e) => setMissReason(e.target.value)}
+            />
+            <div className="mt-4 flex justify-end gap-3">
+              <button
+                onClick={() => {
+                  setShowMissModal(false);
+                  setMissReason("");
+                }}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={markVisitMissed}
+                disabled={actionBusy || !missReason.trim()}
+                className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+              >
+                Confirm missed
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Cancel Modal */}
       {showCancelModal && (

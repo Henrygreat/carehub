@@ -8,9 +8,11 @@ import {
   CheckCircle,
   Clock,
   MapPin,
+  Printer,
   User,
   XCircle,
 } from "lucide-react";
+import { IncidentBodyMap, type BodyMapMarker } from "@/components/incident-body-map";
 
 type Incident = {
   id: string;
@@ -26,6 +28,11 @@ type Incident = {
   followUpNotes: string | null;
   resolutionNotes: string | null;
   resolvedAt: string | null;
+  bodyMapMarkers?: BodyMapMarker[] | null;
+  safeguardingReferred?: boolean;
+  cqcNotifiable?: boolean;
+  riddorReportable?: boolean;
+  familyNotifiedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   client: {
@@ -142,7 +149,7 @@ export function IncidentDetail({ id }: { id: string }) {
       }
 
       const response = await fetch(`/api/v1/incidents/${id}`, {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
@@ -177,9 +184,18 @@ export function IncidentDetail({ id }: { id: string }) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <Link href="/incidents" className="text-sm font-medium text-teal-700 hover:text-teal-900">
-        &larr; Back to incidents
-      </Link>
+      <div className="flex items-center justify-between print:hidden">
+        <Link href="/incidents" className="text-sm font-medium text-teal-700 hover:text-teal-900">
+          &larr; Back to incidents
+        </Link>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <Printer size={14} /> Print incident report
+        </button>
+      </div>
 
       {error && (
         <div className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>
@@ -341,6 +357,18 @@ export function IncidentDetail({ id }: { id: string }) {
         <h2 className="text-lg font-semibold text-slate-900">Description</h2>
         <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">{incident.description}</p>
       </section>
+
+      {/* Clinical Body Map & CQC/RIDDOR Flags */}
+      <IncidentBodyMap
+        incidentId={incident.id}
+        canEdit={canReview || (role === "CARE_WORKER" && incident.status !== "CLOSED" && incident.status !== "RESOLVED")}
+        initialMarkers={Array.isArray(incident.bodyMapMarkers) ? incident.bodyMapMarkers : []}
+        initialSafeguarding={Boolean(incident.safeguardingReferred)}
+        initialCqc={Boolean(incident.cqcNotifiable)}
+        initialRiddor={Boolean(incident.riddorReportable)}
+        initialFamilyNotifiedAt={incident.familyNotifiedAt ?? null}
+        onSaved={load}
+      />
 
       {/* Immediate Action */}
       {incident.immediateAction && (

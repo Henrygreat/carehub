@@ -31,11 +31,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           select: { sessionVersion: true, disabledAt: true },
         });
         if (!authenticatedUser || authenticatedUser.disabledAt) {
-          return { ...token, sub: undefined, sessionVersion: undefined };
+          return null;
         }
         token.sub = user.id;
         token.sessionVersion = authenticatedUser.sessionVersion;
-      } else if (token.sub && typeof token.sessionVersion === "number") {
+      } else if (token.sub) {
+        if (typeof token.sessionVersion !== "number") {
+          return null;
+        }
         const currentUser = await db.user.findUnique({
           where: { id: token.sub },
           select: { sessionVersion: true, disabledAt: true },
@@ -45,7 +48,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           currentUser.disabledAt ||
           currentUser.sessionVersion !== token.sessionVersion
         ) {
-          return { ...token, sub: undefined, sessionVersion: undefined };
+          return null;
         }
       }
       return token;

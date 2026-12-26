@@ -80,6 +80,29 @@ export async function GET(request: Request) {
       ...(status ? { status } : { status: { not: "ARCHIVED" } }), // Don't show archived by default
     };
 
+    // Care workers can only see clients they have visits assigned to (fail closed if no StaffProfile)
+    if (context.membership.role === "CARE_WORKER") {
+      const staffProfile = await db.staffProfile.findFirst({
+        where: {
+          membershipUserId: context.userId,
+          organisationId: context.organisation.id,
+        },
+        select: { id: true },
+      });
+      if (!staffProfile) {
+        return privateJson({
+          data: [],
+          pagination: { page, pageSize: CLIENT_PAGE_SIZE, total: 0, totalPages: 0 },
+        });
+      }
+      where.careVisits = {
+        some: {
+          organisationId: context.organisation.id,
+          staffProfileId: staffProfile.id,
+        },
+      };
+    }
+
     // Add search query
     if (query) {
       where.OR = [

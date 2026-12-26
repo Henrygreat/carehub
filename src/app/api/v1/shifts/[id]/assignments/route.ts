@@ -27,6 +27,26 @@ export async function GET(
       return NextResponse.json({ error: "Shift not found." }, { status: 404 });
     }
 
+    // Care workers can only view assignments for shifts they are assigned to
+    if (context.membership.role === "CARE_WORKER") {
+      const staffProfile = await db.staffProfile.findFirst({
+        where: {
+          membershipUserId: context.userId,
+          organisationId: context.organisation.id,
+        },
+        select: { id: true },
+      });
+      const ownAssignment = staffProfile
+        ? await db.shiftAssignment.findFirst({
+            where: { shiftId: id, staffProfileId: staffProfile.id },
+            select: { id: true },
+          })
+        : null;
+      if (!ownAssignment) {
+        return NextResponse.json({ error: "You are not assigned to this shift." }, { status: 403 });
+      }
+    }
+
     const assignments = await db.shiftAssignment.findMany({
       where: { shiftId: id },
       select: {

@@ -1,4 +1,5 @@
 import { InvitationForm } from "@/components/invitation-form";
+import { UsersManagement } from "@/components/users-management";
 import { assertPermission } from "@/lib/permissions";
 import { resolveTenantContext } from "@/lib/tenant";
 
@@ -9,8 +10,17 @@ export default async function UsersSettingsPage() {
   assertPermission(context.membership, "users:invite");
   return (
     <div className="space-y-6">
-      <div><p className="text-sm font-medium text-teal-700">Access</p><h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Users & access</h1><p className="mt-2 text-sm text-slate-500">Invite trusted people and give them the right level of access.</p></div>
+      <div>
+        <p className="text-sm font-medium text-teal-700 dark:text-teal-400">Access</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          Users &amp; access
+        </h1>
+        <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+          Invite trusted people, manage roles, and resend or revoke pending invitations.
+        </p>
+      </div>
       <InvitationForm />
+      <UsersManagement currentUserId={context.userId} />
     </div>
   );
 }

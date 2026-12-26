@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Calendar, Clock, Save, X } from "lucide-react";
 
@@ -108,7 +107,7 @@ export function StaffAvailability({ staffProfileId, canManage }: StaffAvailabili
       today.setHours(0, 0, 0, 0);
 
       const availabilityData = Object.entries(editSlots)
-        .filter(([_, slot]) => slot.enabled)
+        .filter(([, slot]) => slot.enabled)
         .map(([day, slot]) => ({
           dayOfWeek: parseInt(day),
           startTime: slot.startTime,

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   Calendar,
@@ -11,6 +11,8 @@ import {
   GripVertical,
   MapPin,
   Palmtree,
+  Plus,
+  Search,
   User,
   Users,
 } from "lucide-react";
@@ -73,10 +75,13 @@ type StaffProfile = {
   firstName: string;
   lastName: string;
   employeeNumber: string | null;
+  jobTitle?: string | null;
 };
 
-type ViewMode = "day" | "week" | "month";
-type FilterMode = "all" | "staff" | "client";
+type ViewMode = "day" | "week" | "month" | "list";
+type GroupMode = "staff" | "client";
+type StatusFilter = "ALL" | "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "MISSED" | "CANCELLED";
+type TimeBand = "full" | "night" | "morning" | "afternoon" | "evening";
 
 type Conflict = {
   type: string;
@@ -85,24 +90,66 @@ type Conflict = {
   details: string;
 };
 
-const statusColors: Record<string, string> = {
-  SCHEDULED: "bg-blue-50 border-blue-200 text-blue-800",
-  IN_PROGRESS: "bg-amber-50 border-amber-200 text-amber-800",
-  COMPLETED: "bg-emerald-50 border-emerald-200 text-emerald-800",
-  MISSED: "bg-rose-50 border-rose-200 text-rose-800",
-  CANCELLED: "bg-slate-50 border-slate-200 text-slate-500",
+const TIME_BANDS: Record<TimeBand, { label: string; startHour: number; endHour: number }> = {
+  full: { label: "All day", startHour: 6, endHour: 22 },
+  night: { label: "Night", startHour: 0, endHour: 8 },
+  morning: { label: "Morning", startHour: 6, endHour: 13 },
+  afternoon: { label: "Afternoon", startHour: 12, endHour: 19 },
+  evening: { label: "Evening", startHour: 17, endHour: 24 },
 };
 
 const absenceTypeLabels: Record<string, string> = {
   ANNUAL_LEAVE: "Annual leave",
   SICK_LEAVE: "Sick leave",
   UNPAID_LEAVE: "Unpaid leave",
-  TRAINING: "Training",
-  MATERNITY_LEAVE: "Maternity leave",
-  PATERNITY_LEAVE: "Paternity leave",
   COMPASSIONATE: "Compassionate",
+  MATERNITY: "Maternity",
+  PATERNITY: "Paternity",
+  UNAVAILABLE: "Unavailable",
   OTHER: "Other",
 };
+
+function parseHmToMinutes(hm: string): number {
+  const [h, m] = hm.split(":").map((part) => parseInt(part, 10));
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return h * 60 + m;
+}
+
+function getVisitBlockStyle(visit: Visit): string {
+  if (visit.status === "COMPLETED") {
+    return "bg-[#D9F4E5] border-[#A7E6C5] text-[#065F46]";
+  }
+  if (visit.status === "IN_PROGRESS") {
+    return "bg-[#FEF0B8] border-[#F8D86B] text-[#854D0E]";
+  }
+  if (visit.status === "MISSED") {
+    return "bg-[#FDE2E4] border-[#F9B4BC] text-[#9F1239]";
+  }
+  if (visit.status === "CANCELLED") {
+    return "bg-slate-100 border-slate-200 text-slate-500 line-through";
+  }
+  const startMins = parseHmToMinutes(visit.scheduledStartStr);
+  if (startMins >= 19 * 60) {
+    return "bg-[#EAE2FE] border-[#CFC0FC] text-[#4C1D95]";
+  }
+  return "bg-[#D8ECFD] border-[#B2D9FB] text-[#0C4A6E]";
+}
+
+function getAvatarTone(seed: string): string {
+  const tones = [
+    "bg-[#DCF0FE] text-[#0C4A6E]",
+    "bg-[#ECE6FE] text-[#4C1D95]",
+    "bg-[#DCF6E8] text-[#065F46]",
+    "bg-[#FDE7DC] text-[#9A3412]",
+    "bg-amber-100 text-amber-900",
+    "bg-rose-100 text-rose-800",
+  ];
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % tones.length;
+  }
+  return tones[Math.abs(hash) % tones.length];
+}
 
 function formatDateRange(start: Date, end: Date): string[] {
   const dates: string[] = [];
@@ -133,14 +180,23 @@ function getMonthEnd(date: Date): Date {
 
 interface RotaCalendarProps {
   canManage: boolean;
+  canCreateVisit?: boolean;
   staffList?: StaffProfile[];
 }
 
-export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>("week");
-  const [filterMode, setFilterMode] = useState<FilterMode>("all");
-  const [selectedStaffId, setSelectedStaffId] = useState<string>("");
+export function RotaCalendar({
+  canManage,
+  canCreateVisit = false,
+  staffList = [],
+}: RotaCalendarProps) {
+  const [viewMode, setViewMode] = useState<ViewMode>("day");
+  const [groupMode, setGroupMode] = useState<GroupMode>("staff");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const [timeBand, setTimeBand] = useState<TimeBand>("full");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [withVisitsOnly, setWithVisitsOnly] = useState(false);
   const [currentDate, setCurrentDate] = useState(() => new Date());
+  const [nowClock, setNowClock] = useState(() => new Date());
 
   const [data, setData] = useState<RotaData>({ visits: [], shifts: [], absences: [] });
   const [loading, setLoading] = useState(true);
@@ -150,18 +206,26 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
   const [rescheduleModal, setRescheduleModal] = useState<{
     visit: Visit;
     targetDate: string;
-    targetStaffId?: string;
+    targetStaffId?: string | null;
+    targetStaffName?: string;
   } | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [overrideReason, setOverrideReason] = useState("");
   const [rescheduleError, setRescheduleError] = useState("");
   const [rescheduleLoading, setRescheduleLoading] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  // Calculate date range based on view mode
+  // Tick live "Now" indicator every 60s
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowClock(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const getDateRange = useCallback(() => {
     let startDate: Date;
     let endDate: Date;
 
-    if (viewMode === "day") {
+    if (viewMode === "day" || viewMode === "list") {
       startDate = new Date(currentDate);
       startDate.setHours(0, 0, 0, 0);
       endDate = new Date(startDate);
@@ -177,7 +241,6 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
     return { startDate, endDate };
   }, [viewMode, currentDate]);
 
-  // Fetch rota data
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -187,9 +250,8 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
       startDate: startDate.toISOString().split("T")[0],
       endDate: endDate.toISOString().split("T")[0],
     });
-
-    if (filterMode === "staff" && selectedStaffId) {
-      params.set("staffProfileId", selectedStaffId);
+    if (statusFilter === "CANCELLED") {
+      params.set("status", "CANCELLED");
     }
 
     setLoading(true);
@@ -218,29 +280,24 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
       active = false;
       controller.abort();
     };
-  }, [getDateRange, filterMode, selectedStaffId]);
+  }, [getDateRange, statusFilter, refreshKey]);
 
-  // Navigation handlers
   function navigate(direction: "prev" | "next" | "today") {
     setCurrentDate((prev) => {
       if (direction === "today") return new Date();
-
       const delta = direction === "prev" ? -1 : 1;
-      const newDate = new Date(prev);
-
-      if (viewMode === "day") {
-        newDate.setDate(prev.getDate() + delta);
+      const next = new Date(prev);
+      if (viewMode === "day" || viewMode === "list") {
+        next.setDate(prev.getDate() + delta);
       } else if (viewMode === "week") {
-        newDate.setDate(prev.getDate() + delta * 7);
+        next.setDate(prev.getDate() + delta * 7);
       } else {
-        newDate.setMonth(prev.getMonth() + delta);
+        next.setMonth(prev.getMonth() + delta);
       }
-
-      return newDate;
+      return next;
     });
   }
 
-  // Drag-drop handlers
   function handleDragStart(e: React.DragEvent, visit: Visit) {
     if (!canManage || visit.status === "COMPLETED" || visit.status === "CANCELLED") return;
     setDraggedVisit(visit);
@@ -253,20 +310,23 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
     e.dataTransfer.dropEffect = "move";
   }
 
-  function handleDrop(e: React.DragEvent, targetDate: string, targetStaffId?: string) {
+  function handleDrop(
+    e: React.DragEvent,
+    targetDate: string,
+    targetStaffId?: string | null,
+    targetStaffName?: string
+  ) {
     e.preventDefault();
     if (!draggedVisit || !canManage) return;
-
-    // Show reschedule confirmation modal
     setRescheduleModal({
       visit: draggedVisit,
       targetDate,
       targetStaffId,
+      targetStaffName,
     });
     setDraggedVisit(null);
   }
 
-  // Reschedule visit
   async function handleReschedule(overrideConflicts = false) {
     if (!rescheduleModal) return;
 
@@ -275,6 +335,8 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
 
     try {
       const { visit, targetDate, targetStaffId } = rescheduleModal;
+      const resolvedStaffId =
+        targetStaffId === undefined ? visit.staffProfile?.id ?? null : targetStaffId;
 
       const response = await fetch(`/api/v1/rota?visitId=${visit.id}`, {
         method: "PUT",
@@ -283,27 +345,27 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
           scheduledDate: targetDate,
           scheduledStart: visit.scheduledStartStr,
           scheduledEnd: visit.scheduledEndStr,
-          staffProfileId: targetStaffId ?? visit.staffProfile?.id,
+          staffProfileId: resolvedStaffId,
           overrideConflicts,
+          overrideReason: overrideConflicts ? overrideReason.trim() || undefined : undefined,
         }),
       });
 
       const body = await response.json();
 
       if (response.status === 409) {
-        // Conflicts detected
         setConflicts(body.conflicts ?? []);
         return;
       }
 
       if (!response.ok) {
-        throw new Error(body.error ?? "Failed to reschedule visit.");
+        throw new Error(body.error ?? "Failed to update visit.");
       }
 
-      // Success - refresh data
       setRescheduleModal(null);
       setConflicts([]);
-      navigate("today"); // Trigger refresh
+      setOverrideReason("");
+      setRefreshKey((k) => k + 1);
     } catch (err) {
       setRescheduleError(err instanceof Error ? err.message : "An error occurred.");
     } finally {
@@ -311,347 +373,949 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
     }
   }
 
-  // Get date label
-  const { startDate, endDate } = getDateRange();
-  let dateLabel: string;
-  if (viewMode === "day") {
-    dateLabel = startDate.toLocaleDateString("en-GB", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
+  // Filter visits by search & status pill
+  const trimmedSearch = searchQuery.trim().toLowerCase();
+  const filteredVisits = useMemo(() => {
+    return data.visits.filter((v) => {
+      if (statusFilter !== "ALL" && v.status !== statusFilter) return false;
+      if (trimmedSearch) {
+        const clientFull = `${v.client.firstName} ${v.client.lastName} ${v.client.postcode ?? ""}`.toLowerCase();
+        const staffFull = v.staffProfile
+          ? `${v.staffProfile.firstName} ${v.staffProfile.lastName}`.toLowerCase()
+          : "unassigned open shift";
+        if (!clientFull.includes(trimmedSearch) && !staffFull.includes(trimmedSearch)) {
+          return false;
+        }
+      }
+      return true;
     });
-  } else if (viewMode === "week") {
-    dateLabel = `${startDate.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${endDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
-  } else {
-    dateLabel = startDate.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-  }
+  }, [data.visits, statusFilter, trimmedSearch]);
 
+  // Top KPI Strip Stats
+  const kpi = useMemo(() => {
+    const all = data.visits;
+    const nowMinutes = nowClock.getHours() * 60 + nowClock.getMinutes();
+    const todayKey = nowClock.toISOString().split("T")[0];
+
+    let completed = 0;
+    let inProgress = 0;
+    let missed = 0;
+    let overdue = 0;
+    let unassigned = 0;
+    const activeStaffSet = new Set<string>();
+
+    for (const v of all) {
+      if (v.status === "COMPLETED") completed++;
+      if (v.status === "IN_PROGRESS") inProgress++;
+      if (v.status === "MISSED") missed++;
+      if (!v.staffProfile) unassigned++;
+      if (v.staffProfile) activeStaffSet.add(v.staffProfile.id);
+
+      const vDate = v.scheduledDate.split("T")[0];
+      if (
+        v.status === "SCHEDULED" &&
+        vDate === todayKey &&
+        parseHmToMinutes(v.scheduledStartStr) + 15 < nowMinutes
+      ) {
+        overdue++;
+      }
+    }
+
+    return {
+      total: all.length,
+      completed,
+      inProgress,
+      staffOnDuty: activeStaffSet.size,
+      overdue,
+      missed,
+      openShifts: unassigned,
+    };
+  }, [data.visits, nowClock]);
+
+  const { startDate, endDate } = getDateRange();
   const dates = formatDateRange(startDate, endDate);
+  const currentDayKey = currentDate.toISOString().split("T")[0];
+  const todayKey = nowClock.toISOString().split("T")[0];
+  const isViewingToday = currentDayKey === todayKey;
 
-  // Group visits by date and optionally by staff
-  const visitsByDateAndStaff: Record<string, Record<string, Visit[]>> = {};
-  for (const date of dates) {
-    visitsByDateAndStaff[date] = { unassigned: [] };
-    for (const staff of staffList) {
-      visitsByDateAndStaff[date][staff.id] = [];
+  const headerSubtitle =
+    viewMode === "day" || viewMode === "list"
+      ? startDate.toLocaleDateString("en-GB", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        })
+      : viewMode === "week"
+        ? `${startDate.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${endDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
+        : startDate.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+
+  // Swimlane timeline geometry
+  const bandConfig = TIME_BANDS[timeBand];
+  const hoursList = useMemo(() => {
+    const hrs: number[] = [];
+    for (let h = bandConfig.startHour; h < bandConfig.endHour; h++) {
+      hrs.push(h);
     }
-  }
+    return hrs;
+  }, [bandConfig]);
 
-  for (const visit of data.visits) {
-    const dateKey = visit.scheduledDate.split("T")[0];
-    if (!visitsByDateAndStaff[dateKey]) continue;
+  const timelineStartMins = bandConfig.startHour * 60;
+  const timelineTotalMins = (bandConfig.endHour - bandConfig.startHour) * 60;
+  const nowMinutes = nowClock.getHours() * 60 + nowClock.getMinutes();
+  const nowPercent = ((nowMinutes - timelineStartMins) / timelineTotalMins) * 100;
+  const showNowLine = isViewingToday && nowPercent >= 0 && nowPercent <= 100;
+  const nowLabel = `${String(nowClock.getHours()).padStart(2, "0")}:${String(nowClock.getMinutes()).padStart(2, "0")}`;
 
-    const staffKey = visit.staffProfile?.id ?? "unassigned";
-    if (!visitsByDateAndStaff[dateKey][staffKey]) {
-      visitsByDateAndStaff[dateKey][staffKey] = [];
+  // Build Day Timeline Rows (By staff OR By client)
+  const dayVisits = useMemo(
+    () => filteredVisits.filter((v) => v.scheduledDate.split("T")[0] === currentDayKey),
+    [filteredVisits, currentDayKey]
+  );
+
+  const unassignedDayVisits = useMemo(
+    () => dayVisits.filter((v) => !v.staffProfile),
+    [dayVisits]
+  );
+
+  const staffRows = useMemo(() => {
+    // Merge passed staffList with any staff found in visits
+    const map = new Map<string, StaffProfile>();
+    for (const s of staffList) map.set(s.id, s);
+    for (const v of dayVisits) {
+      if (v.staffProfile && !map.has(v.staffProfile.id)) {
+        map.set(v.staffProfile.id, {
+          id: v.staffProfile.id,
+          firstName: v.staffProfile.firstName,
+          lastName: v.staffProfile.lastName,
+          employeeNumber: v.staffProfile.employeeNumber,
+          jobTitle: "Care Worker",
+        });
+      }
     }
-    visitsByDateAndStaff[dateKey][staffKey].push(visit);
-  }
 
-  // Sort visits by time
-  for (const date of dates) {
-    for (const staffKey of Object.keys(visitsByDateAndStaff[date])) {
-      visitsByDateAndStaff[date][staffKey].sort((a, b) =>
-        a.scheduledStartStr.localeCompare(b.scheduledStartStr)
-      );
+    return Array.from(map.values())
+      .map((staff) => {
+        const visits = dayVisits.filter((v) => v.staffProfile?.id === staff.id);
+        const totalMins = visits.reduce((sum, v) => {
+          const s = parseHmToMinutes(v.scheduledStartStr);
+          let e = parseHmToMinutes(v.scheduledEndStr);
+          if (e <= s) e += 24 * 60;
+          return sum + (e - s);
+        }, 0);
+        const absence = data.absences.find((a) => {
+          if (a.staffProfileId !== staff.id) return false;
+          const d = new Date(currentDayKey);
+          return d >= new Date(a.startDate) && d <= new Date(a.endDate);
+        });
+        return { staff, visits, totalHours: Math.round((totalMins / 60) * 10) / 10, absence };
+      })
+      .filter((row) => {
+        if (withVisitsOnly && row.visits.length === 0) return false;
+        if (trimmedSearch) {
+          const staffMatch = `${row.staff.firstName} ${row.staff.lastName} ${row.staff.jobTitle ?? ""}`
+            .toLowerCase()
+            .includes(trimmedSearch);
+          return staffMatch || row.visits.length > 0;
+        }
+        return true;
+      });
+  }, [staffList, dayVisits, data.absences, currentDayKey, withVisitsOnly, trimmedSearch]);
+
+  const clientRows = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; postcode: string | null; visits: Visit[] }>();
+    for (const v of dayVisits) {
+      const existing = map.get(v.client.id) ?? {
+        id: v.client.id,
+        name: `${v.client.firstName} ${v.client.lastName}`,
+        postcode: v.client.postcode,
+        visits: [],
+      };
+      existing.visits.push(v);
+      map.set(v.client.id, existing);
     }
-  }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [dayVisits]);
 
-  // Check if staff has absence on date
-  function hasAbsenceOnDate(staffProfileId: string, dateStr: string): Absence | null {
-    return data.absences.find((a) => {
-      if (a.staffProfileId !== staffProfileId) return false;
-      const date = new Date(dateStr);
-      const start = new Date(a.startDate);
-      const end = new Date(a.endDate);
-      return date >= start && date <= end;
-    }) ?? null;
+  // Group visits by date for Week/Month views
+  const visitsByDate = useMemo(() => {
+    const grouped: Record<string, Visit[]> = {};
+    for (const d of dates) grouped[d] = [];
+    for (const v of filteredVisits) {
+      const key = v.scheduledDate.split("T")[0];
+      if (!grouped[key]) grouped[key] = [];
+      grouped[key].push(v);
+    }
+    for (const key of Object.keys(grouped)) {
+      grouped[key].sort((a, b) => a.scheduledStartStr.localeCompare(b.scheduledStartStr));
+    }
+    return grouped;
+  }, [dates, filteredVisits]);
+
+  function getVisitPositionStyle(visit: Visit) {
+    const startMins = parseHmToMinutes(visit.scheduledStartStr);
+    let endMins = parseHmToMinutes(visit.scheduledEndStr);
+    if (endMins <= startMins) endMins += 24 * 60;
+
+    const clampedStart = Math.max(startMins, timelineStartMins);
+    const clampedEnd = Math.min(endMins, timelineStartMins + timelineTotalMins);
+    if (clampedEnd <= clampedStart) return null;
+
+    const leftPct = ((clampedStart - timelineStartMins) / timelineTotalMins) * 100;
+    const widthPct = Math.max(4.5, ((clampedEnd - clampedStart) / timelineTotalMins) * 100);
+    return { left: `${leftPct}%`, width: `${widthPct}%` };
   }
 
   return (
-    <div className="space-y-4">
-      {/* Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => navigate("prev")}
-            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
-            title={viewMode === "day" ? "Previous day" : viewMode === "week" ? "Previous week" : "Previous month"}
-          >
-            <ChevronLeft size={20} />
-          </button>
-          <button
-            onClick={() => navigate("next")}
-            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"
-            title={viewMode === "day" ? "Next day" : viewMode === "week" ? "Next week" : "Next month"}
-          >
-            <ChevronRight size={20} />
-          </button>
-          <button
-            onClick={() => navigate("today")}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Today
-          </button>
-          <h2 className="ml-4 text-lg font-semibold text-slate-900">{dateLabel}</h2>
+    <div className="space-y-5">
+      {/* Header Row */}
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Visits and roster
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-500">{headerSubtitle}</p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {/* View mode toggle */}
-          <div className="flex rounded-lg border border-slate-300 p-1">
-            {(["day", "week", "month"] as ViewMode[]).map((mode) => (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {canCreateVisit && (
+            <>
+              <Link
+                href="/visits/new"
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 shadow-xs transition hover:bg-slate-50"
+              >
+                Quick visit
+              </Link>
+              <Link
+                href="/visits/new"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
+              >
+                <Plus size={15} aria-hidden="true" /> Schedule visit
+              </Link>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Compact 7-Stat KPI Summary Strip */}
+      <section className="grid grid-cols-2 gap-3 rounded-3xl border border-slate-200/80 bg-white px-5 py-4 shadow-xs sm:grid-cols-4 lg:grid-cols-7">
+        <div>
+          <p className="text-2xl font-bold text-slate-900">{kpi.total}</p>
+          <p className="text-xs text-slate-500">
+            {viewMode === "day" || viewMode === "list" ? "visits today" : "visits shown"}
+          </p>
+        </div>
+        <div>
+          <p className="text-2xl font-bold text-[#1B8754]">{kpi.completed}</p>
+          <p className="text-xs text-slate-500">completed</p>
+        </div>
+        <div>
+          <p className="text-2xl font-bold text-amber-600">{kpi.inProgress}</p>
+          <p className="text-xs text-slate-500">in progress</p>
+        </div>
+        <div>
+          <p className="text-2xl font-bold text-sky-700">{kpi.staffOnDuty}</p>
+          <p className="text-xs text-slate-500">staff on duty</p>
+        </div>
+        <div>
+          <p className={`text-2xl font-bold ${kpi.overdue > 0 ? "text-amber-600" : "text-slate-900"}`}>
+            {kpi.overdue}
+          </p>
+          <p className="text-xs text-slate-500">overdue</p>
+        </div>
+        <div>
+          <p className={`text-2xl font-bold ${kpi.missed > 0 ? "text-rose-600" : "text-slate-900"}`}>
+            {kpi.missed}
+          </p>
+          <p className="text-xs text-slate-500">missed</p>
+        </div>
+        <div>
+          <p className={`text-2xl font-bold ${kpi.openShifts > 0 ? "text-orange-600" : "text-slate-900"}`}>
+            {kpi.openShifts}
+          </p>
+          <p className="text-xs text-slate-500">open shifts</p>
+        </div>
+      </section>
+
+      {/* Filter & Navigation Pill Controls */}
+      <section className="space-y-3">
+        {/* Row 1: View Mode + Grouping + Date Navigation */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* View Mode Pills */}
+            <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-xs">
+              {(
+                [
+                  ["day", "Day"],
+                  ["week", "Week"],
+                  ["month", "Month"],
+                  ["list", "List"],
+                ] as Array<[ViewMode, string]>
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setViewMode(mode)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    viewMode === mode
+                      ? "bg-[#12372A] text-white shadow-xs"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Group By Toggle (Day Timeline) */}
+            {viewMode === "day" && (
+              <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setGroupMode("staff")}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    groupMode === "staff"
+                      ? "bg-[#12372A] text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  By staff
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGroupMode("client")}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    groupMode === "client"
+                      ? "bg-[#12372A] text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  By client
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Date Pager */}
+          <div className="inline-flex items-center rounded-full border border-slate-200 bg-white p-1 shadow-xs">
+            <button
+              type="button"
+              onClick={() => navigate("prev")}
+              aria-label="Previous period"
+              className="rounded-full p-1.5 text-slate-600 hover:bg-slate-100"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("today")}
+              className="px-3 py-1 text-xs font-semibold text-slate-800 hover:text-[#1B8754]"
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("next")}
+              aria-label="Next period"
+              className="rounded-full p-1.5 text-slate-600 hover:bg-slate-100"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Search + Status Filter Pills + With visits only */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search staff or client"
+                className="h-9 w-52 rounded-full border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+              />
+            </div>
+
+            {(
+              [
+                ["ALL", "All visits"],
+                ["SCHEDULED", "Scheduled"],
+                ["IN_PROGRESS", "In progress"],
+                ["COMPLETED", "Completed"],
+                ["MISSED", "Missed"],
+                ["CANCELLED", "Cancelled"],
+              ] as Array<[StatusFilter, string]>
+            ).map(([val, label]) => (
               <button
-                key={mode}
-                onClick={() => setViewMode(mode)}
-                className={`rounded px-3 py-1 text-sm font-medium transition ${
-                  viewMode === mode
-                    ? "bg-teal-700 text-white"
-                    : "text-slate-600 hover:bg-slate-100"
+                key={val}
+                type="button"
+                onClick={() => setStatusFilter(val)}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  statusFilter === val
+                    ? "bg-[#12372A] text-white shadow-xs"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                 }`}
               >
-                {mode.charAt(0).toUpperCase() + mode.slice(1)}
+                {label}
               </button>
             ))}
           </div>
 
-          {/* Filter mode */}
-          <select
-            value={filterMode}
-            onChange={(e) => setFilterMode(e.target.value as FilterMode)}
-            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-          >
-            <option value="all">All staff</option>
-            <option value="staff">By staff member</option>
-          </select>
-
-          {filterMode === "staff" && (
-            <select
-              value={selectedStaffId}
-              onChange={(e) => setSelectedStaffId(e.target.value)}
-              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
-            >
-              <option value="">Select staff...</option>
-              {staffList.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.firstName} {s.lastName}
-                </option>
-              ))}
-            </select>
+          {viewMode === "day" && groupMode === "staff" && (
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={withVisitsOnly}
+                onChange={(e) => setWithVisitsOnly(e.target.checked)}
+                className="size-4 rounded border-slate-300 accent-[#1B8754]"
+              />
+              With visits only
+            </label>
           )}
         </div>
-      </div>
 
-      {/* Calendar grid */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {/* Row 3: Time-of-Day Jump Pills (Day Timeline only) */}
+        {viewMode === "day" && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigate("today");
+                  setTimeBand("full");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50 px-3.5 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+              >
+                <span className="size-1.5 rounded-full bg-rose-600" />
+                Now, {nowLabel}
+              </button>
+              {(["full", "night", "morning", "afternoon", "evening"] as TimeBand[]).map(
+                (band) => (
+                  <button
+                    key={band}
+                    type="button"
+                    onClick={() => setTimeBand(band)}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      timeBand === band
+                        ? "bg-[#DCF6E8] text-[#146C43]"
+                        : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    {TIME_BANDS[band].label}
+                  </button>
+                )
+              )}
+            </div>
+
+            <p className="text-xs font-medium text-slate-500">
+              {groupMode === "staff" ? `${staffRows.length} staff` : `${clientRows.length} clients`},{" "}
+              {unassignedDayVisits.length} unassigned
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Main Schedule Surface */}
+      <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs">
         {error ? (
           <div role="alert" className="p-8 text-center text-sm text-rose-700">
             {error}
           </div>
         ) : loading ? (
-          <div className="p-10 text-center text-sm text-slate-500">Loading rota...</div>
-        ) : viewMode === "week" || viewMode === "day" ? (
-          <div className={`grid divide-x divide-slate-200 ${viewMode === "day" ? "grid-cols-1" : "grid-cols-7"}`}>
-            {dates.map((dateStr) => {
-              const date = new Date(dateStr + "T00:00:00");
-              const isToday = dateStr === new Date().toISOString().split("T")[0];
-              const dayVisits = Object.values(visitsByDateAndStaff[dateStr] ?? {}).flat();
-
-              return (
-                <div
-                  key={dateStr}
-                  className={`min-h-[300px] ${viewMode === "day" ? "" : ""}`}
-                  onDragOver={handleDragOver}
-                  onDrop={(e) => handleDrop(e, dateStr)}
-                >
-                  <div
-                    className={`border-b border-slate-200 p-3 text-center ${isToday ? "bg-teal-50" : "bg-slate-50"}`}
-                  >
-                    <p className="text-xs font-medium uppercase text-slate-500">
-                      {date.toLocaleDateString("en-GB", { weekday: "short" })}
-                    </p>
-                    <p className={`mt-1 text-lg font-semibold ${isToday ? "text-teal-700" : "text-slate-900"}`}>
-                      {date.getDate()}
-                    </p>
-                  </div>
-
-                  {/* Absences banner */}
-                  {data.absences
-                    .filter((a) => {
-                      const start = new Date(a.startDate);
-                      const end = new Date(a.endDate);
-                      const d = new Date(dateStr);
-                      return d >= start && d <= end;
-                    })
-                    .slice(0, 3)
-                    .map((absence) => (
-                      <div
-                        key={absence.id}
-                        className="mx-2 mt-2 flex items-center gap-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-700"
-                      >
-                        <Palmtree size={12} />
-                        <span className="truncate">
-                          {absence.staffProfile.firstName} {absence.staffProfile.lastName.charAt(0)}. - {absenceTypeLabels[absence.type] ?? absence.type}
-                        </span>
-                      </div>
-                    ))}
-
-                  <div className="space-y-2 p-2">
-                    {dayVisits.length === 0 ? (
-                      <p className="py-4 text-center text-xs text-slate-400">No visits</p>
-                    ) : (
-                      dayVisits.map((visit) => (
-                        <div
-                          key={visit.id}
-                          draggable={canManage && visit.status !== "COMPLETED" && visit.status !== "CANCELLED"}
-                          onDragStart={(e) => handleDragStart(e, visit)}
-                          className={`group relative block rounded-lg border p-2 text-xs transition hover:shadow-sm ${statusColors[visit.status] ?? "bg-slate-50 border-slate-200"} ${
-                            canManage && visit.status !== "COMPLETED" && visit.status !== "CANCELLED"
-                              ? "cursor-grab active:cursor-grabbing"
-                              : ""
-                          }`}
-                        >
-                          {canManage && visit.status !== "COMPLETED" && visit.status !== "CANCELLED" && (
-                            <div className="absolute -left-1 top-1/2 -translate-y-1/2 opacity-0 transition group-hover:opacity-100">
-                              <GripVertical size={14} className="text-slate-400" />
-                            </div>
-                          )}
-                          <Link href={`/visits/${visit.id}`} className="block">
-                            <div className="flex items-center gap-1 font-medium">
-                              <Clock size={12} />
-                              {visit.scheduledStartStr} – {visit.scheduledEndStr}
-                            </div>
-                            <p className="mt-1 font-semibold text-slate-900">
-                              {visit.client.firstName} {visit.client.lastName}
-                            </p>
-                            {visit.client.postcode && (
-                              <p className="mt-0.5 flex items-center gap-1 text-slate-600">
-                                <MapPin size={10} /> {visit.client.postcode}
-                              </p>
-                            )}
-                            {visit.staffProfile ? (
-                              <p className="mt-1 flex items-center gap-1 text-slate-600">
-                                <User size={10} /> {visit.staffProfile.firstName} {visit.staffProfile.lastName.charAt(0)}.
-                              </p>
-                            ) : (
-                              <p className="mt-1 flex items-center gap-1 text-amber-600">
-                                <AlertCircle size={10} /> Unassigned
-                              </p>
-                            )}
-                            {visit.recurrence && (
-                              <p className="mt-0.5 flex items-center gap-1 text-slate-500">
-                                <Calendar size={10} /> {visit.recurrence.frequency}
-                              </p>
-                            )}
-                          </Link>
-                        </div>
-                      ))
-                    )}
-                  </div>
+          <div className="p-12 text-center text-sm text-slate-500">Loading roster...</div>
+        ) : viewMode === "day" ? (
+          /* HOURLY SWIMLANE TIMELINE VIEW */
+          <div className="overflow-x-auto">
+            <div className="min-w-[920px]">
+              {/* Timeline Column Header */}
+              <div className="flex border-b border-slate-200 bg-slate-50/70">
+                <div className="w-56 shrink-0 border-r border-slate-200 px-4 py-3 text-xs font-semibold text-slate-500">
+                  {groupMode === "staff" ? "Staff" : "Client"}
                 </div>
-              );
-            })}
-          </div>
-        ) : (
-          /* Month view */
-          <div className="grid grid-cols-7">
-            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
-              <div key={day} className="border-b border-slate-200 bg-slate-50 p-2 text-center text-xs font-medium text-slate-600">
-                {day}
+                <div className="relative flex flex-1">
+                  {hoursList.map((hr) => (
+                    <div
+                      key={hr}
+                      className="flex-1 border-r border-slate-200/70 px-2 py-3 text-center font-mono text-[11px] font-medium text-slate-500 last:border-r-0"
+                    >
+                      {String(hr).padStart(2, "0")}:00
+                    </div>
+                  ))}
+                  {showNowLine && (
+                    <div
+                      style={{ left: `${nowPercent}%` }}
+                      className="pointer-events-none absolute -bottom-2.5 z-20 -translate-x-1/2 rounded-full bg-rose-600 px-2 py-0.5 font-mono text-[10px] font-bold text-white shadow-sm"
+                    >
+                      {nowLabel}
+                    </div>
+                  )}
+                </div>
               </div>
-            ))}
-            {(() => {
-              const monthStart = getMonthStart(currentDate);
-              const monthEnd = getMonthEnd(currentDate);
-              const startDay = monthStart.getDay() || 7;
-              const cells: React.ReactNode[] = [];
 
-              // Empty cells for days before month start
-              for (let i = 1; i < startDay; i++) {
-                cells.push(<div key={`empty-${i}`} className="min-h-[100px] border-b border-r border-slate-100 bg-slate-50/50" />);
-              }
-
-              // Days of the month
-              for (let day = 1; day <= monthEnd.getDate(); day++) {
-                const dateStr = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-                const isToday = dateStr === new Date().toISOString().split("T")[0];
-                const dayVisits = Object.values(visitsByDateAndStaff[dateStr] ?? {}).flat();
-                const dayAbsences = data.absences.filter((a) => {
-                  const d = new Date(dateStr);
-                  return d >= new Date(a.startDate) && d <= new Date(a.endDate);
-                });
-
-                cells.push(
-                  <div
-                    key={dateStr}
-                    className={`min-h-[100px] border-b border-r border-slate-100 p-1 ${isToday ? "bg-teal-50/50" : ""}`}
-                    onDragOver={handleDragOver}
-                    onDrop={(e) => handleDrop(e, dateStr)}
-                  >
-                    <p className={`text-right text-sm font-medium ${isToday ? "text-teal-700" : "text-slate-700"}`}>
-                      {day}
+              {/* Open Shifts / Unassigned Swimlane */}
+              {groupMode === "staff" && (
+                <div
+                  onDragOver={handleDragOver}
+                  onDrop={(e) => handleDrop(e, currentDayKey, null, "Unassigned (Open shift)")}
+                  className="flex border-b border-amber-200/80 bg-[#FFF9E6]"
+                >
+                  <div className="flex w-56 shrink-0 flex-col justify-center border-r border-amber-200/80 px-4 py-3">
+                    <p className="text-sm font-bold text-slate-900">Open shifts</p>
+                    <p className="text-xs font-medium text-amber-800">
+                      {unassignedDayVisits.length} unassigned
                     </p>
-                    <div className="mt-1 space-y-0.5">
-                      {dayAbsences.length > 0 && (
-                        <div className="flex items-center gap-0.5 rounded bg-amber-50 px-1 py-0.5 text-[10px] text-amber-700">
-                          <Palmtree size={10} /> {dayAbsences.length} off
-                        </div>
-                      )}
-                      {dayVisits.slice(0, 3).map((visit) => (
+                  </div>
+                  <div className="relative min-h-[64px] flex-1">
+                    {/* Vertical Hour Gridlines */}
+                    <div className="pointer-events-none absolute inset-0 flex">
+                      {hoursList.map((hr) => (
+                        <div key={hr} className="flex-1 border-r border-amber-200/50 last:border-r-0" />
+                      ))}
+                    </div>
+                    {showNowLine && (
+                      <div
+                        style={{ left: `${nowPercent}%` }}
+                        className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-500"
+                      />
+                    )}
+                    {unassignedDayVisits.map((visit) => {
+                      const pos = getVisitPositionStyle(visit);
+                      if (!pos) return null;
+                      return (
                         <Link
                           key={visit.id}
                           href={`/visits/${visit.id}`}
-                          className={`block truncate rounded px-1 py-0.5 text-[10px] ${statusColors[visit.status]}`}
+                          draggable={canManage}
+                          onDragStart={(e) => handleDragStart(e, visit)}
+                          style={pos}
+                          title={`${visit.client.firstName} ${visit.client.lastName} (${visit.scheduledStartStr}–${visit.scheduledEndStr})`}
+                          className="absolute top-2 bottom-2 z-10 flex flex-col justify-center overflow-hidden rounded-xl border border-amber-300 bg-[#FEF0B8] px-2.5 text-amber-950 shadow-2xs transition hover:z-20 hover:shadow-md"
                         >
-                          {visit.scheduledStartStr} {visit.client.lastName}
+                          <p className="truncate text-xs font-bold">
+                            {visit.client.firstName} {visit.client.lastName}
+                          </p>
+                          <p className="truncate text-[10px] opacity-80">
+                            {visit.scheduledStartStr} to {visit.scheduledEndStr}
+                          </p>
                         </Link>
-                      ))}
-                      {dayVisits.length > 3 && (
-                        <p className="text-center text-[10px] text-slate-500">+{dayVisits.length - 3} more</p>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Staff or Client Swimlane Rows */}
+              {groupMode === "staff" ? (
+                staffRows.length === 0 ? (
+                  <p className="p-10 text-center text-sm text-slate-500">
+                    No staff match your current filter.
+                  </p>
+                ) : (
+                  staffRows.map(({ staff, visits, totalHours, absence }) => (
+                    <div
+                      key={staff.id}
+                      onDragOver={handleDragOver}
+                      onDrop={(e) =>
+                        handleDrop(
+                          e,
+                          currentDayKey,
+                          staff.id,
+                          `${staff.firstName} ${staff.lastName}`
+                        )
+                      }
+                      className="flex border-b border-slate-100 last:border-b-0 hover:bg-slate-50/40"
+                    >
+                      <div className="flex w-56 shrink-0 items-center gap-3 border-r border-slate-200/80 px-4 py-3">
+                        <span
+                          className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold ${getAvatarTone(staff.id)}`}
+                        >
+                          {staff.firstName.charAt(0)}
+                          {staff.lastName.charAt(0)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900">
+                            {staff.firstName} {staff.lastName}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-500">
+                            {staff.jobTitle || "Care Assistant"} ·{" "}
+                            <span className="font-semibold text-[#1B8754]">{totalHours}h today</span>
+                          </p>
+                          {absence && (
+                            <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                              <Palmtree size={10} /> {absenceTypeLabels[absence.type] ?? absence.type}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="relative min-h-[68px] flex-1">
+                        <div className="pointer-events-none absolute inset-0 flex">
+                          {hoursList.map((hr) => (
+                            <div
+                              key={hr}
+                              className="flex-1 border-r border-slate-100 last:border-r-0"
+                            />
+                          ))}
+                        </div>
+
+                        {showNowLine && (
+                          <div
+                            style={{ left: `${nowPercent}%` }}
+                            className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-500/80"
+                          />
+                        )}
+
+                        {visits.map((visit) => {
+                          const pos = getVisitPositionStyle(visit);
+                          if (!pos) return null;
+                          return (
+                            <Link
+                              key={visit.id}
+                              href={`/visits/${visit.id}`}
+                              draggable={
+                                canManage &&
+                                visit.status !== "COMPLETED" &&
+                                visit.status !== "CANCELLED"
+                              }
+                              onDragStart={(e) => handleDragStart(e, visit)}
+                              style={pos}
+                              title={`${visit.client.firstName} ${visit.client.lastName} · ${visit.scheduledStartStr}–${visit.scheduledEndStr} (${visit.status})`}
+                              className={`absolute top-2 bottom-2 z-10 flex flex-col justify-center overflow-hidden rounded-xl border px-2.5 shadow-2xs transition hover:z-20 hover:shadow-md ${getVisitBlockStyle(visit)}`}
+                            >
+                              <p className="truncate text-xs font-bold">
+                                {visit.client.firstName} {visit.client.lastName}
+                              </p>
+                              <p className="truncate text-[10px] font-medium opacity-80">
+                                {visit.scheduledStartStr} to {visit.scheduledEndStr}
+                              </p>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))
+                )
+              ) : clientRows.length === 0 ? (
+                <p className="p-10 text-center text-sm text-slate-500">
+                  No client visits scheduled for this day.
+                </p>
+              ) : (
+                clientRows.map((row) => (
+                  <div
+                    key={row.id}
+                    className="flex border-b border-slate-100 last:border-b-0 hover:bg-slate-50/40"
+                  >
+                    <div className="flex w-56 shrink-0 items-center gap-3 border-r border-slate-200/80 px-4 py-3">
+                      <span
+                        className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold ${getAvatarTone(row.id)}`}
+                      >
+                        {row.name.slice(0, 2).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">{row.name}</p>
+                        <p className="truncate text-[11px] text-slate-500">
+                          {row.postcode || `${row.visits.length} visit(s)`}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="relative min-h-[68px] flex-1">
+                      <div className="pointer-events-none absolute inset-0 flex">
+                        {hoursList.map((hr) => (
+                          <div
+                            key={hr}
+                            className="flex-1 border-r border-slate-100 last:border-r-0"
+                          />
+                        ))}
+                      </div>
+                      {showNowLine && (
+                        <div
+                          style={{ left: `${nowPercent}%` }}
+                          className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-500/80"
+                        />
+                      )}
+                      {row.visits.map((visit) => {
+                        const pos = getVisitPositionStyle(visit);
+                        if (!pos) return null;
+                        return (
+                          <Link
+                            key={visit.id}
+                            href={`/visits/${visit.id}`}
+                            style={pos}
+                            className={`absolute top-2 bottom-2 z-10 flex flex-col justify-center overflow-hidden rounded-xl border px-2.5 shadow-2xs transition hover:z-20 hover:shadow-md ${getVisitBlockStyle(visit)}`}
+                          >
+                            <p className="truncate text-xs font-bold">
+                              {visit.staffProfile
+                                ? `${visit.staffProfile.firstName} ${visit.staffProfile.lastName}`
+                                : "Unassigned"}
+                            </p>
+                            <p className="truncate text-[10px] font-medium opacity-80">
+                              {visit.scheduledStartStr} to {visit.scheduledEndStr}
+                            </p>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        ) : viewMode === "list" ? (
+          /* LIST VIEW */
+          <div className="divide-y divide-slate-100">
+            {dayVisits.length === 0 ? (
+              <p className="p-10 text-center text-sm text-slate-500">
+                No visits scheduled for this day.
+              </p>
+            ) : (
+              dayVisits.map((visit) => (
+                <Link
+                  key={visit.id}
+                  href={`/visits/${visit.id}`}
+                  className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition hover:bg-slate-50"
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`rounded-xl border px-3 py-1.5 font-mono text-xs font-bold ${getVisitBlockStyle(visit)}`}
+                    >
+                      {visit.scheduledStartStr} – {visit.scheduledEndStr}
+                    </span>
+                    <div>
+                      <p className="text-sm font-bold text-slate-900">
+                        {visit.client.firstName} {visit.client.lastName}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {visit.visitType || "Care visit"}
+                        {visit.client.postcode ? ` · ${visit.client.postcode}` : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs">
+                    <span className="font-medium text-slate-700">
+                      {visit.staffProfile
+                        ? `${visit.staffProfile.firstName} ${visit.staffProfile.lastName}`
+                        : "Unassigned"}
+                    </span>
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${getVisitBlockStyle(visit)}`}
+                    >
+                      {visit.status.replace("_", " ")}
+                    </span>
+                  </div>
+                </Link>
+              ))
+            )}
+          </div>
+        ) : viewMode === "week" ? (
+          /* WEEK VIEW */
+          <div className="overflow-x-auto">
+            <div className="grid min-w-[780px] grid-cols-7 divide-x divide-slate-200">
+              {dates.map((dateStr) => {
+                const date = new Date(dateStr + "T00:00:00");
+                const isToday = dateStr === todayKey;
+                const items = visitsByDate[dateStr] ?? [];
+
+                return (
+                  <div
+                    key={dateStr}
+                    className="min-h-[320px]"
+                    onDragOver={handleDragOver}
+                    onDrop={(e) => handleDrop(e, dateStr)}
+                  >
+                    <div
+                      className={`border-b border-slate-200 p-3 text-center ${
+                        isToday ? "bg-[#DCF6E8]" : "bg-slate-50"
+                      }`}
+                    >
+                      <p className="text-[11px] font-semibold uppercase text-slate-500">
+                        {date.toLocaleDateString("en-GB", { weekday: "short" })}
+                      </p>
+                      <p
+                        className={`mt-0.5 text-lg font-bold ${
+                          isToday ? "text-[#146C43]" : "text-slate-900"
+                        }`}
+                      >
+                        {date.getDate()}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2 p-2">
+                      {items.length === 0 ? (
+                        <p className="py-5 text-center text-xs text-slate-400">No visits</p>
+                      ) : (
+                        items.map((visit) => (
+                          <div
+                            key={visit.id}
+                            draggable={
+                              canManage &&
+                              visit.status !== "COMPLETED" &&
+                              visit.status !== "CANCELLED"
+                            }
+                            onDragStart={(e) => handleDragStart(e, visit)}
+                            className={`group relative rounded-xl border p-2.5 text-xs transition hover:shadow-sm ${getVisitBlockStyle(visit)} ${
+                              canManage &&
+                              visit.status !== "COMPLETED" &&
+                              visit.status !== "CANCELLED"
+                                ? "cursor-grab active:cursor-grabbing"
+                                : ""
+                            }`}
+                          >
+                            {canManage &&
+                              visit.status !== "COMPLETED" &&
+                              visit.status !== "CANCELLED" && (
+                                <GripVertical
+                                  size={12}
+                                  className="absolute right-1.5 top-2 opacity-0 transition group-hover:opacity-60"
+                                />
+                              )}
+                            <Link href={`/visits/${visit.id}`} className="block">
+                              <div className="flex items-center gap-1 font-mono text-[11px] font-semibold">
+                                <Clock size={11} />
+                                {visit.scheduledStartStr}–{visit.scheduledEndStr}
+                              </div>
+                              <p className="mt-1 truncate font-bold">
+                                {visit.client.firstName} {visit.client.lastName}
+                              </p>
+                              {visit.staffProfile ? (
+                                <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] opacity-80">
+                                  <User size={10} /> {visit.staffProfile.firstName}{" "}
+                                  {visit.staffProfile.lastName.charAt(0)}.
+                                </p>
+                              ) : (
+                                <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-amber-800">
+                                  <AlertCircle size={10} /> Open shift
+                                </p>
+                              )}
+                              {visit.recurrence && (
+                                <p className="mt-0.5 flex items-center gap-1 text-[10px] opacity-70">
+                                  <Calendar size={9} /> {visit.recurrence.frequency}
+                                </p>
+                              )}
+                            </Link>
+                          </div>
+                        ))
                       )}
                     </div>
                   </div>
                 );
-              }
+              })}
+            </div>
+          </div>
+        ) : (
+          /* MONTH VIEW */
+          <div className="overflow-x-auto">
+            <div className="grid min-w-[760px] grid-cols-7">
+              {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => (
+                <div
+                  key={day}
+                  className="border-b border-slate-200 bg-slate-50 p-2.5 text-center text-xs font-semibold text-slate-600"
+                >
+                  {day}
+                </div>
+              ))}
+              {(() => {
+                const monthStart = getMonthStart(currentDate);
+                const monthEnd = getMonthEnd(currentDate);
+                const startDay = monthStart.getDay() || 7;
+                const cells: React.ReactNode[] = [];
 
-              return cells;
-            })()}
+                for (let i = 1; i < startDay; i++) {
+                  cells.push(
+                    <div
+                      key={`empty-${i}`}
+                      className="min-h-[108px] border-b border-r border-slate-100 bg-slate-50/50"
+                    />
+                  );
+                }
+
+                for (let day = 1; day <= monthEnd.getDate(); day++) {
+                  const dateStr = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+                  const isToday = dateStr === todayKey;
+                  const items = visitsByDate[dateStr] ?? [];
+
+                  cells.push(
+                    <div
+                      key={dateStr}
+                      className={`min-h-[108px] border-b border-r border-slate-100 p-1.5 ${
+                        isToday ? "bg-[#DCF6E8]/40" : ""
+                      }`}
+                      onDragOver={handleDragOver}
+                      onDrop={(e) => handleDrop(e, dateStr)}
+                    >
+                      <p
+                        className={`text-right text-xs font-bold ${
+                          isToday ? "text-[#146C43]" : "text-slate-700"
+                        }`}
+                      >
+                        {day}
+                      </p>
+                      <div className="mt-1 space-y-1">
+                        {items.slice(0, 3).map((visit) => (
+                          <Link
+                            key={visit.id}
+                            href={`/visits/${visit.id}`}
+                            className={`block truncate rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${getVisitBlockStyle(visit)}`}
+                          >
+                            {visit.scheduledStartStr} {visit.client.lastName}
+                          </Link>
+                        ))}
+                        {items.length > 3 && (
+                          <p className="text-center text-[10px] font-medium text-slate-500">
+                            +{items.length - 3} more
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+                return cells;
+              })()}
+            </div>
           </div>
         )}
       </section>
 
-      {/* Shifts section */}
+      {/* Shifts Section */}
       {data.shifts.length > 0 && (
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
-            <h3 className="text-sm font-semibold text-slate-900">Shifts</h3>
+        <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs">
+          <div className="border-b border-slate-200/80 bg-[#ECE6FE]/40 px-5 py-3">
+            <h3 className="text-sm font-bold text-[#4C1D95]">Fixed-location shifts</h3>
           </div>
           <div className="divide-y divide-slate-100">
             {data.shifts.map((shift) => (
               <Link
                 key={shift.id}
                 href={`/shifts/${shift.id}`}
-                className="flex items-center justify-between p-4 hover:bg-slate-50"
+                className="flex items-center justify-between px-5 py-3.5 transition hover:bg-slate-50"
               >
                 <div>
-                  <p className="font-medium text-slate-900">
+                  <p className="text-sm font-semibold text-slate-900">
                     {new Date(shift.scheduledDate).toLocaleDateString("en-GB", {
                       weekday: "short",
                       day: "numeric",
                       month: "short",
-                    })}
-                    {" "}{shift.scheduledStartStr} – {shift.scheduledEndStr}
+                    })}{" "}
+                    · {shift.scheduledStartStr} – {shift.scheduledEndStr}
                   </p>
-                  <p className="mt-0.5 flex items-center gap-1 text-sm text-slate-600">
-                    <MapPin size={14} /> {shift.locationName}
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+                    <MapPin size={13} /> {shift.locationName}
                   </p>
                 </div>
-                <div className="flex items-center gap-1 text-sm text-slate-600">
-                  <Users size={14} />
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Users size={14} className="text-violet-600" />
                   {shift.assignments.length === 0 ? (
-                    <span className="text-amber-600">Unassigned</span>
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-800">
+                      Unassigned
+                    </span>
                   ) : (
-                    <span>{shift.assignments.length} staff</span>
+                    <span className="rounded-full bg-[#DCF6E8] px-2.5 py-0.5 text-[#065F46]">
+                      {shift.assignments.length} staff
+                    </span>
                   )}
                 </div>
               </Link>
@@ -660,25 +1324,67 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
         </section>
       )}
 
-      {/* Reschedule Modal */}
+      {/* Reschedule / Reassign Confirmation Modal */}
       {rescheduleModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-            <h3 className="text-lg font-semibold text-slate-900">Reschedule Visit</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-bold text-slate-900">Update visit schedule</h3>
             <p className="mt-2 text-sm text-slate-600">
-              Move visit for <strong>{rescheduleModal.visit.client.firstName} {rescheduleModal.visit.client.lastName}</strong> to{" "}
-              <strong>{new Date(rescheduleModal.targetDate).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</strong>?
+              Move{" "}
+              <strong>
+                {rescheduleModal.visit.client.firstName} {rescheduleModal.visit.client.lastName}
+              </strong>{" "}
+              to{" "}
+              <strong>
+                {new Date(rescheduleModal.targetDate).toLocaleDateString("en-GB", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                })}
+              </strong>
+              {rescheduleModal.targetStaffName ? (
+                <>
+                  {" "}
+                  assigned to <strong>{rescheduleModal.targetStaffName}</strong>
+                </>
+              ) : null}
+              ?
             </p>
 
             {conflicts.length > 0 && (
               <div className="mt-4 space-y-2">
-                <p className="text-sm font-medium text-rose-700">Scheduling conflicts detected:</p>
+                <p className="text-xs font-bold uppercase tracking-wide text-rose-700">
+                  Scheduling conflicts detected
+                </p>
                 {conflicts.map((c, i) => (
-                  <div key={i} className={`rounded-lg p-3 text-sm ${c.severity === "error" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
-                    <p className="font-medium">{c.message}</p>
-                    <p className="mt-0.5 text-xs">{c.details}</p>
+                  <div
+                    key={i}
+                    className={`rounded-xl p-3 text-xs ${
+                      c.severity === "error"
+                        ? "bg-rose-50 text-rose-800"
+                        : "bg-amber-50 text-amber-800"
+                    }`}
+                  >
+                    <p className="font-semibold">{c.message}</p>
+                    <p className="mt-0.5 opacity-90">{c.details}</p>
                   </div>
                 ))}
+                <div className="pt-2">
+                  <label
+                    htmlFor="override-reason"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Override justification (recorded in audit log)
+                  </label>
+                  <input
+                    id="override-reason"
+                    type="text"
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="e.g. Emergency cover agreed with carer"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
             )}
 
@@ -686,30 +1392,34 @@ export function RotaCalendar({ canManage, staffList = [] }: RotaCalendarProps) {
               <p className="mt-4 text-sm text-rose-700">{rescheduleError}</p>
             )}
 
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-6 flex justify-end gap-2.5">
               <button
+                type="button"
                 onClick={() => {
                   setRescheduleModal(null);
                   setConflicts([]);
+                  setOverrideReason("");
                   setRescheduleError("");
                 }}
-                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 disabled={rescheduleLoading}
               >
                 Cancel
               </button>
               {conflicts.length > 0 ? (
                 <button
+                  type="button"
                   onClick={() => handleReschedule(true)}
-                  className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                  className="rounded-full bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
                   disabled={rescheduleLoading}
                 >
                   {rescheduleLoading ? "Saving..." : "Override & Save"}
                 </button>
               ) : (
                 <button
+                  type="button"
                   onClick={() => handleReschedule(false)}
-                  className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                  className="rounded-full bg-[#1B8754] px-4 py-2 text-xs font-semibold text-white hover:bg-[#146C43] disabled:opacity-50"
                   disabled={rescheduleLoading}
                 >
                   {rescheduleLoading ? "Saving..." : "Confirm"}

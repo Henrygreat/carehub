@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Calendar, Check, Clock, Palmtree, Plus, X } from "lucide-react";
 
@@ -22,18 +21,14 @@ type Absence = {
   reviewNotes?: string | null;
 };
 
-type AbsencesResponse = {
-  data: Absence[];
-};
-
 const absenceTypeLabels: Record<string, string> = {
   ANNUAL_LEAVE: "Annual leave",
   SICK_LEAVE: "Sick leave",
   UNPAID_LEAVE: "Unpaid leave",
-  TRAINING: "Training",
-  MATERNITY_LEAVE: "Maternity leave",
-  PATERNITY_LEAVE: "Paternity leave",
   COMPASSIONATE: "Compassionate leave",
+  MATERNITY: "Maternity leave",
+  PATERNITY: "Paternity leave",
+  UNAVAILABLE: "Unavailable",
   OTHER: "Other",
 };
 
@@ -93,13 +88,6 @@ export function StaffAbsences({ staffProfileId, canRequest, canApprove }: StaffA
     } catch (err) {
       alert(err instanceof Error ? err.message : "An error occurred.");
     }
-  }
-
-  function formatDateRange(absence: Absence): string {
-    const start = new Date(absence.startDate).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-    const end = new Date(absence.endDate).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-    if (start === end) return start;
-    return `${start} – ${end}`;
   }
 
   if (loading) {

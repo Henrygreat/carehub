@@ -24,6 +24,8 @@ export async function POST(
 
     const actualEnd = parsed.data.actualEnd ?? new Date();
     const notes = parsed.data.notes;
+    const checkOutLat = parsed.data.latitude;
+    const checkOutLng = parsed.data.longitude;
 
     // Look up staff profile for care workers
     let staffProfileId: string | null = null;
@@ -49,6 +51,8 @@ export async function POST(
           status: true,
           clientId: true,
           staffProfileId: true,
+          scheduledStart: true,
+          scheduledEnd: true,
           actualStart: true,
           notes: true,
         },
@@ -76,12 +80,30 @@ export async function POST(
         throw new Error("NOT_STARTED");
       }
 
+      let ecmVarianceMinutes: number | null = null;
+      if (existing.actualStart) {
+        const actualDurationMins = Math.round(
+          (actualEnd.getTime() - existing.actualStart.getTime()) / 60000
+        );
+        const startMins =
+          existing.scheduledStart.getUTCHours() * 60 + existing.scheduledStart.getUTCMinutes();
+        let endMins =
+          existing.scheduledEnd.getUTCHours() * 60 + existing.scheduledEnd.getUTCMinutes();
+        if (endMins <= startMins) endMins += 24 * 60;
+        const scheduledDurationMins = endMins - startMins;
+        ecmVarianceMinutes = actualDurationMins - scheduledDurationMins;
+      }
+
       const updated = await transaction.careVisit.update({
         where: { id },
         data: {
           status: "COMPLETED",
           actualEnd,
           ...(notes !== undefined && { notes: notes ?? existing.notes }),
+          ...(checkOutLat !== undefined && checkOutLng !== undefined
+            ? { checkOutLat, checkOutLng }
+            : {}),
+          ...(ecmVarianceMinutes !== null ? { ecmVarianceMinutes } : {}),
         },
       });
 
@@ -93,7 +115,12 @@ export async function POST(
           action: "visit.completed",
           entityType: "CareVisit",
           entityId: id,
-          metadata: { clientId: existing.clientId, actualEnd: actualEnd.toISOString() },
+          metadata: {
+            clientId: existing.clientId,
+            actualEnd: actualEnd.toISOString(),
+            gpsCaptured: checkOutLat !== undefined && checkOutLng !== undefined,
+            ecmVarianceMinutes,
+          },
         },
       });
 

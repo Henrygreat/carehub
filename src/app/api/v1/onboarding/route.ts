@@ -12,6 +12,7 @@ import { onboardingProgressSchema, onboardingProfileSchema } from "@/lib/validat
 export async function GET() {
   try {
     const context = await resolveTenantContext();
+    assertPermission(context.membership, "organisation:read");
 
     const onboarding = await db.organisationOnboarding.findUnique({
       where: { organisationId: context.organisation.id },
@@ -131,7 +132,15 @@ export async function PATCH(request: Request) {
           },
         });
 
-        // Update onboarding
+        // Update onboarding (deduplicated completedSteps)
+        const existingOnboarding = await tx.organisationOnboarding.findUnique({
+          where: { organisationId: context.organisation.id },
+          select: { completedSteps: true },
+        });
+        const nextSteps = Array.from(
+          new Set([...(existingOnboarding?.completedSteps ?? []), 0])
+        );
+
         await tx.organisationOnboarding.upsert({
           where: { organisationId: context.organisation.id },
           create: {
@@ -146,7 +155,7 @@ export async function PATCH(request: Request) {
             status: "IN_PROGRESS",
             profileCompleted: true,
             lastStepAt: new Date(),
-            completedSteps: { push: 0 },
+            completedSteps: nextSteps,
           },
         });
 
@@ -232,6 +241,14 @@ export async function POST(request: Request) {
 
     if (action !== "activate") {
       return NextResponse.json({ error: "Invalid action." }, { status: 400 });
+    }
+
+    // Prevent SUSPENDED organisations from self-reactivating via onboarding
+    if (context.organisation.status !== "PENDING") {
+      return NextResponse.json(
+        { error: "Only pending organisations can be activated through onboarding." },
+        { status: 403 }
+      );
     }
 
     // Check onboarding status

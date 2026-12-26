@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpRight, Building2, ClipboardList, Clock, Mail, PauseCircle, Rocket, Users } from "lucide-react";
+import { ArrowUpRight, Building2, ClipboardList, Mail, PauseCircle, Rocket, Users } from "lucide-react";
 import { db } from "@/lib/db";
 import { resolvePlatformAdminContext } from "@/lib/platform-admin";
 
@@ -16,11 +16,8 @@ export default async function PlatformAdminDashboardPage() {
   await resolvePlatformAdminContext();
 
   const now = new Date();
-  const thirtyDaysAgo = new Date(now);
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const [
-    totalOrganisations,
     activeOrganisations,
     suspendedOrganisations,
     pendingInvitations,
@@ -28,9 +25,7 @@ export default async function PlatformAdminDashboardPage() {
     onboardingInProgress,
     totalUsers,
     recentAuditLogs,
-    newOrganisationsLast30Days,
   ] = await Promise.all([
-    db.organisation.count(),
     db.organisation.count({ where: { status: "ACTIVE" } }),
     db.organisation.count({ where: { status: "SUSPENDED" } }),
     db.organisationInvitation.count({
@@ -52,9 +47,6 @@ export default async function PlatformAdminDashboardPage() {
       },
       orderBy: { createdAt: "desc" },
       take: 5,
-    }),
-    db.organisation.count({
-      where: { createdAt: { gte: thirtyDaysAgo } },
     }),
   ]);
 

@@ -73,10 +73,24 @@ function getStatusIcon(status: Visit["status"]) {
   }
 }
 
+function combineVisitDateTime(dateStr: string, timeStr: string): Date {
+  const datePart = new Date(dateStr);
+  const timePart = new Date(timeStr);
+  return new Date(
+    datePart.getUTCFullYear(),
+    datePart.getUTCMonth(),
+    datePart.getUTCDate(),
+    timePart.getUTCHours(),
+    timePart.getUTCMinutes(),
+    0,
+    0,
+  );
+}
+
 function isOverdue(visit: Visit) {
   if (visit.status !== "SCHEDULED") return false;
   const now = new Date();
-  const scheduledStart = new Date(visit.scheduledStart);
+  const scheduledStart = combineVisitDateTime(visit.scheduledDate, visit.scheduledStart);
   // Consider a visit overdue if it should have started more than 15 minutes ago
   const overdueThreshold = new Date(scheduledStart.getTime() + 15 * 60 * 1000);
   return now > overdueThreshold;
@@ -85,8 +99,7 @@ function isOverdue(visit: Visit) {
 function isRunningLate(visit: Visit) {
   if (visit.status !== "IN_PROGRESS" || !visit.actualStart) return false;
   const now = new Date();
-  const scheduledEnd = new Date(visit.scheduledEnd);
-  // Running late if past scheduled end
+  const scheduledEnd = combineVisitDateTime(visit.scheduledDate, visit.scheduledEnd);
   return now > scheduledEnd;
 }
 
@@ -263,16 +276,18 @@ export default function MonitoringPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Visit Monitoring</h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Live Visit Monitoring
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
             Real-time view of today&apos;s care visits
           </p>
         </div>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-gray-500">
-            Last updated: {lastRefresh.toLocaleTimeString()}
+        <div className="flex items-center gap-3">
+          <span className="rounded-full bg-white px-3 py-1.5 text-xs font-medium text-slate-500 border border-slate-200">
+            Updated {lastRefresh.toLocaleTimeString()}
           </span>
           <button
             onClick={() => {
@@ -280,45 +295,41 @@ export default function MonitoringPage() {
               fetchVisits();
             }}
             disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-[#146C43] disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-md text-red-700">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
           {error}
         </div>
       )}
 
       {/* Summary Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
-          <div className="text-2xl font-semibold text-blue-600">{scheduledVisits.length}</div>
-          <div className="text-sm text-gray-500">Scheduled</div>
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+        <div className="pastel-card-sky rounded-3xl border p-5">
+          <div className="text-xs font-semibold text-[#0C4A6E]/80">Scheduled</div>
+          <div className="mt-1 text-3xl font-bold text-slate-900">{scheduledVisits.length}</div>
         </div>
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
-          <div className="text-2xl font-semibold text-green-600">{inProgressVisits.length}</div>
-          <div className="text-sm text-gray-500">In Progress</div>
+        <div className="rounded-3xl border border-amber-200 bg-[#FEF3C7] p-5">
+          <div className="text-xs font-semibold text-amber-900/80">In Progress</div>
+          <div className="mt-1 text-3xl font-bold text-slate-900">{inProgressVisits.length}</div>
         </div>
-        <div className="bg-white border border-gray-200 rounded-lg p-4">
-          <div className="text-2xl font-semibold text-gray-600">{completedVisits.length}</div>
-          <div className="text-sm text-gray-500">Completed</div>
+        <div className="pastel-card-mint rounded-3xl border p-5">
+          <div className="text-xs font-semibold text-[#065F46]/80">Completed</div>
+          <div className="mt-1 text-3xl font-bold text-slate-900">{completedVisits.length}</div>
         </div>
-        <div className={`border rounded-lg p-4 ${overdueVisits.length > 0 ? "bg-red-50 border-red-200" : "bg-white border-gray-200"}`}>
-          <div className={`text-2xl font-semibold ${overdueVisits.length > 0 ? "text-red-600" : "text-gray-400"}`}>
-            {overdueVisits.length}
-          </div>
-          <div className="text-sm text-gray-500">Overdue</div>
+        <div className="pastel-card-peach rounded-3xl border p-5">
+          <div className="text-xs font-semibold text-[#9A3412]/80">Overdue</div>
+          <div className="mt-1 text-3xl font-bold text-slate-900">{overdueVisits.length}</div>
         </div>
-        <div className={`border rounded-lg p-4 ${missedVisits.length > 0 ? "bg-red-50 border-red-200" : "bg-white border-gray-200"}`}>
-          <div className={`text-2xl font-semibold ${missedVisits.length > 0 ? "text-red-600" : "text-gray-400"}`}>
-            {missedVisits.length}
-          </div>
-          <div className="text-sm text-gray-500">Missed</div>
+        <div className="rounded-3xl border border-rose-200 bg-[#FFE4E6] p-5">
+          <div className="text-xs font-semibold text-rose-900/80">Missed</div>
+          <div className="mt-1 text-3xl font-bold text-rose-700">{missedVisits.length}</div>
         </div>
       </div>
 

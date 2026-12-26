@@ -23,6 +23,8 @@ export async function POST(
     if (!parsed.success) return validationError(parsed.error.flatten());
 
     const actualStart = parsed.data.actualStart ?? new Date();
+    const checkInLat = parsed.data.latitude;
+    const checkInLng = parsed.data.longitude;
 
     // Look up staff profile for care workers
     let staffProfileId: string | null = null;
@@ -74,6 +76,9 @@ export async function POST(
         data: {
           status: "IN_PROGRESS",
           actualStart,
+          ...(checkInLat !== undefined && checkInLng !== undefined
+            ? { checkInLat, checkInLng }
+            : {}),
         },
       });
 
@@ -85,7 +90,11 @@ export async function POST(
           action: "visit.started",
           entityType: "CareVisit",
           entityId: id,
-          metadata: { clientId: existing.clientId, actualStart: actualStart.toISOString() },
+          metadata: {
+            clientId: existing.clientId,
+            actualStart: actualStart.toISOString(),
+            gpsCaptured: checkInLat !== undefined && checkInLng !== undefined,
+          },
         },
       });
 

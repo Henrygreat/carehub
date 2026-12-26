@@ -155,11 +155,15 @@ export const shiftCancellationSchema = z.object({
 
 export const attendanceStartSchema = z.object({
   actualStart: z.coerce.date().optional(), // If not provided, use current time
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
 });
 
 export const attendanceCompleteSchema = z.object({
   actualEnd: z.coerce.date().optional(), // If not provided, use current time
   notes: z.string().max(2000).nullable().optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
 });
 
 export const careNoteSchema = z.object({
@@ -248,10 +252,24 @@ export const incidentSchema = z.object({
   followUpRequired: z.boolean().default(false),
 });
 
+export const bodyMapMarkerSchema = z.object({
+  id: z.string().min(1).max(64),
+  view: z.enum(["front", "back"]),
+  x: z.number().min(0).max(100),
+  y: z.number().min(0).max(100),
+  injuryType: z.enum(["BRUISE", "SKIN_TEAR", "PRESSURE_SORE", "BURN", "LACERATION", "SWELLING", "OTHER"]),
+  notes: z.string().max(500).optional(),
+});
+
 export const incidentReviewSchema = z.object({
   status: z.enum(["OPEN", "UNDER_REVIEW", "RESOLVED", "CLOSED"]),
   followUpNotes: z.string().max(5000).nullable().optional(),
   resolutionNotes: z.string().max(5000).nullable().optional(),
+  bodyMapMarkers: z.array(bodyMapMarkerSchema).max(50).nullable().optional(),
+  safeguardingReferred: z.boolean().optional(),
+  cqcNotifiable: z.boolean().optional(),
+  riddorReportable: z.boolean().optional(),
+  familyNotifiedAt: z.coerce.date().nullable().optional(),
 });
 
 export const incidentUpdateSchema = z.object({
@@ -260,6 +278,47 @@ export const incidentUpdateSchema = z.object({
   immediateAction: z.string().max(2000).nullable().optional(),
   followUpRequired: z.boolean().optional(),
   followUpNotes: z.string().max(5000).nullable().optional(),
+  bodyMapMarkers: z.array(bodyMapMarkerSchema).max(50).nullable().optional(),
+  safeguardingReferred: z.boolean().optional(),
+  cqcNotifiable: z.boolean().optional(),
+  riddorReportable: z.boolean().optional(),
+  familyNotifiedAt: z.coerce.date().nullable().optional(),
+});
+
+// =============================================================================
+// Phase 8: eMAR & Medications Schemas
+// =============================================================================
+
+export const clientMedicationSchema = z.object({
+  clientId: z.string().uuid(),
+  name: z.string().trim().min(2).max(160),
+  dosage: z.string().trim().min(1).max(100),
+  route: z.string().trim().min(1).max(60).default("Oral"),
+  scheduleTimes: z.array(z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/)).min(1).max(8).default(["08:00"]),
+  instructions: z.string().trim().max(1000).nullable().optional(),
+  isPrn: z.boolean().default(false),
+  prnProtocol: z.string().trim().max(1000).nullable().optional(),
+  isControlledDrug: z.boolean().default(false),
+  stockCount: z.number().int().min(0).max(10000).nullable().optional(),
+  prescriber: z.string().trim().max(160).nullable().optional(),
+});
+
+export const medicationAdministrationSchema = z.object({
+  medicationId: z.string().uuid(),
+  visitId: z.string().uuid().nullable().optional(),
+  status: z.enum([
+    "GIVEN",
+    "REFUSED",
+    "OMITTED",
+    "NOT_AVAILABLE",
+    "SELF_ADMINISTERED",
+    "HOSPITAL",
+  ]),
+  doseGiven: z.string().trim().max(120).nullable().optional(),
+  prnReason: z.string().trim().max(500).nullable().optional(),
+  outcomeNotes: z.string().trim().max(1000).nullable().optional(),
+  witnessedById: z.string().uuid().nullable().optional(),
+  administeredAt: z.coerce.date().optional(),
 });
 
 // =============================================================================

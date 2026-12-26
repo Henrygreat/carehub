@@ -39,6 +39,10 @@ export async function POST(_request: Request, { params }: RouteContext) {
           },
           data: { active: false },
         });
+        await transaction.user.update({
+          where: { id: existing.membershipUserId },
+          data: { sessionVersion: { increment: 1 } },
+        });
       }
       await transaction.auditLog.create({
         data: {

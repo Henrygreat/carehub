@@ -75,7 +75,6 @@ export type PlatformPermission =
 const grants: Record<Role, readonly Permission[]> = {
   PLATFORM_ADMIN: [
     "organisation:read",
-    "organisation:update",
     "staff:read",
     "clients:read",
     "visits:read",

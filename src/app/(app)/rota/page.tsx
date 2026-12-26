@@ -6,8 +6,10 @@ import { resolveTenantContext } from "@/lib/tenant";
 import { RotaCalendar } from "@/components/rota-calendar";
 
 export const metadata = {
-  title: "Rota | FalconCare Hub",
+  title: "Visits & Roster",
 };
+
+export const dynamic = "force-dynamic";
 
 export default async function RotaPage() {
   const session = await auth();
@@ -21,8 +23,9 @@ export default async function RotaPage() {
   }
 
   const canManage = hasPermission(membership.role, "rota:manage");
+  const canCreateVisit = hasPermission(membership.role, "visits:create");
 
-  // Fetch staff list for filtering
+  // Fetch active staff with jobTitle for the swimlane timeline
   const staffList = await db.staffProfile.findMany({
     where: {
       organisationId: context.organisation.id,
@@ -33,21 +36,16 @@ export default async function RotaPage() {
       firstName: true,
       lastName: true,
       employeeNumber: true,
+      jobTitle: true,
     },
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
   });
 
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-sm font-medium text-teal-700">Scheduling</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Rota</h1>
-        <p className="mt-2 text-sm text-slate-500">
-          View and manage the care schedule. {canManage && "Drag visits to reschedule."}
-        </p>
-      </div>
-
-      <RotaCalendar canManage={canManage} staffList={staffList} />
-    </div>
+    <RotaCalendar
+      canManage={canManage}
+      canCreateVisit={canCreateVisit}
+      staffList={staffList}
+    />
   );
 }

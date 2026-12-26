@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import { auth, signOut } from "@/auth";
 import { db } from "@/lib/db";
-import { brand } from "@/lib/brand";
 
 const navItems = [
   { href: "/platform-admin", label: "Dashboard", icon: LayoutDashboard },

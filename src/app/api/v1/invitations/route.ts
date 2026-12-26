@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { hasValidOrigin, jsonError, validationError } from "@/lib/api";
+import { hasValidOrigin, jsonError, privateJson, validationError } from "@/lib/api";
 import { EmailDeliveryError, sendInvitationEmail } from "@/lib/email";
 import { assertPermission } from "@/lib/permissions";
 import { db } from "@/lib/db";
@@ -8,6 +8,31 @@ import { createSecretToken, hashSecretToken } from "@/lib/tokens";
 import { resolveTenantContext } from "@/lib/tenant";
 import { invitationSchema } from "@/lib/validation";
 import { requireAppUrl } from "@/lib/environment";
+
+export async function GET() {
+  try {
+    const context = await resolveTenantContext();
+    assertPermission(context.membership, "users:invite");
+
+    const invitations = await db.invitation.findMany({
+      where: { organisationId: context.organisation.id },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        expiresAt: true,
+        acceptedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+
+    return privateJson({ data: invitations });
+  } catch (error) {
+    return jsonError(error);
+  }
+}
 
 export async function POST(request: Request) {
   try {

@@ -141,9 +141,10 @@ export async function checkSchedulingConflicts(
     }
   }
 
-  // 3. Check for approved absences
+  // 3. Check for approved absences (tenant-scoped)
   const absences = await db.staffAbsence.findMany({
     where: {
+      organisationId,
       staffProfileId,
       status: "APPROVED",
       startDate: { lte: dateOnly },
@@ -184,9 +185,10 @@ export async function checkSchedulingConflicts(
     }
   }
 
-  // 4. Check against availability
+  // 4. Check against availability (tenant-scoped)
   const availability = await db.staffAvailability.findMany({
     where: {
+      organisationId,
       staffProfileId,
       dayOfWeek,
       effectiveFrom: { lte: dateOnly },
@@ -230,8 +232,8 @@ export async function checkSchedulingConflicts(
   const weekEnd = new Date(weekStart);
   weekEnd.setDate(weekEnd.getDate() + 7);
 
-  const staffProfile = await db.staffProfile.findUnique({
-    where: { id: staffProfileId },
+  const staffProfile = await db.staffProfile.findFirst({
+    where: { id: staffProfileId, organisationId },
     select: { contractedWeeklyHours: true },
   });
 
@@ -329,8 +331,8 @@ export async function getStaffUtilisation(
   contractedHours: number;
   utilizationPercent: number;
 }> {
-  const staffProfile = await db.staffProfile.findUnique({
-    where: { id: staffProfileId },
+  const staffProfile = await db.staffProfile.findFirst({
+    where: { id: staffProfileId, organisationId },
     select: { contractedWeeklyHours: true },
   });
 

@@ -61,17 +61,21 @@ export function StaffDirectory({ canCreate }: { canCreate: boolean }) {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-medium text-teal-700">People</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Staff directory</h1>
-          <p className="mt-2 text-sm text-slate-500">The people behind the care you deliver.</p>
+          <span className="inline-flex rounded-full bg-[#ECE6FE] px-3 py-0.5 text-xs font-semibold text-[#4C1D95]">
+            Workforce
+          </span>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Staff directory
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">The people behind the care you deliver.</p>
         </div>
         {canCreate && (
-          <Link href="/staff/new" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800">
-            <UserRoundPlus size={17} aria-hidden="true" /> Add team member
+          <Link href="/staff/new" className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]">
+            <UserRoundPlus size={15} aria-hidden="true" /> Add team member
           </Link>
         )}
       </div>
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row">
           <label className="relative flex-1">
             <span className="sr-only">Search staff</span>
@@ -114,7 +118,17 @@ export function StaffDirectory({ canCreate }: { canCreate: boolean }) {
                 <tbody className="divide-y divide-slate-100">
                   {result.data.map((staff) => (
                     <tr key={staff.id} className="hover:bg-slate-50/70">
-                      <td className="px-5 py-4"><Link href={`/staff/${staff.id}`} className="font-medium text-slate-900 hover:text-teal-800">{staff.firstName} {staff.lastName}</Link>{staff.email && <p className="mt-0.5 text-xs text-slate-500">{staff.email}</p>}</td>
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#ECE6FE] text-xs font-bold text-[#4C1D95]">
+                            {staff.firstName.charAt(0)}{staff.lastName.charAt(0)}
+                          </span>
+                          <div>
+                            <Link href={`/staff/${staff.id}`} className="font-semibold text-slate-900 hover:text-[#1B8754]">{staff.firstName} {staff.lastName}</Link>
+                            {staff.email && <p className="mt-0.5 text-xs text-slate-500">{staff.email}</p>}
+                          </div>
+                        </div>
+                      </td>
                       <td className="px-5 py-4 text-sm text-slate-600">{staff.employeeNumber}</td>
                       <td className="px-5 py-4 text-sm text-slate-600">{staff.jobTitle}</td>
                       <td className="px-5 py-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${staff.employmentStatus === "ACTIVE" ? "bg-emerald-50 text-emerald-800" : staff.employmentStatus === "ON_LEAVE" ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{statusLabel[staff.employmentStatus] ?? staff.employmentStatus}</span></td>

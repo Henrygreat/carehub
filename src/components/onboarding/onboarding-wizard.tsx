@@ -185,7 +185,7 @@ export function OnboardingWizard({
 
       {/* Steps */}
       <section className="space-y-3">
-        {steps.map((step, index) => {
+        {steps.map((step) => {
           const isCompleted =
             (step.id === 0 && stepStatus.profile) ||
             (step.id === 1 && stepStatus.branches) ||

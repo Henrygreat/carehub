@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "EnCare Carer",
+    "slug": "encare-carer",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "scheme": "encare",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.myencare.carer",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "EnCare uses your location during visit check-in and check-out for Electronic Call Monitoring (ECM).",
+        "NSFaceIDUsageDescription": "EnCare uses Face ID to protect sensitive client care records."
+      }
+    },
+    "android": {
+      "package": "com.myencare.carer",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "USE_BIOMETRIC",
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow EnCare to verify visit check-in and check-out locations."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow EnCare to unlock client care records with Face ID."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "apiBaseUrl": "https://app.myencare.com"
+    }
+  }
+}

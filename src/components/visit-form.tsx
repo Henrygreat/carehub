@@ -108,17 +108,24 @@ export function VisitForm({
         const newConflicts: ConflictWarning[] = [];
         for (const visit of body.data) {
           if (id && visit.id === id) continue; // Skip current visit when editing
+          if (visit.status === "CANCELLED") continue;
 
-          const visitStart = visit.scheduledStart;
-          const visitEnd = visit.scheduledEnd;
+          const visitStart =
+            typeof visit.scheduledStart === "string" && visit.scheduledStart.length >= 16
+              ? visit.scheduledStart.substring(11, 16)
+              : String(visit.scheduledStart ?? "");
+          const visitEnd =
+            typeof visit.scheduledEnd === "string" && visit.scheduledEnd.length >= 16
+              ? visit.scheduledEnd.substring(11, 16)
+              : String(visit.scheduledEnd ?? "");
           const newStart = values.scheduledStart;
           const newEnd = values.scheduledEnd;
 
-          // Simple time overlap check (HH:MM format)
-          if (newStart < visitEnd && newEnd > visitStart) {
+          // Compare normalized HH:MM strings
+          if (visitStart && visitEnd && newStart < visitEnd && newEnd > visitStart) {
             newConflicts.push({
               type: "visit",
-              time: `${visitStart.substring(11, 16)} - ${visitEnd.substring(11, 16)}`,
+              time: `${visitStart} - ${visitEnd}`,
               clientOrLocation: `${visit.client.firstName} ${visit.client.lastName}`,
             });
           }

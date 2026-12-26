@@ -24,27 +24,37 @@ export async function authenticateCredentials(
 
   const user = await db.user.findUnique({
     where: { email },
-    include: { memberships: { where: { active: true }, select: { id: true } } },
+    include: {
+      memberships: {
+        where: {
+          active: true,
+          organisation: { status: { not: "SUSPENDED" } },
+        },
+        select: { id: true },
+      },
+    },
   });
 
   if (!user) {
-    console.error("[Auth] User not found:", email);
+    // Run dummy bcrypt verification to mitigate login timing side-channel
+    await verifyPassword(
+      parsed.data.password,
+      "$2b$10$CwTycUXWue0Thq9StjUM0uJ8h7l6wB6iB9.x7nX1nH7m1J8x5d0G2",
+    );
     return null;
   }
 
   if (user.disabledAt) {
-    console.error("[Auth] User is disabled:", email);
     return null;
   }
 
-  if (user.memberships.length === 0) {
-    console.error("[Auth] User has no active memberships:", email);
+  // Allow standalone platform admins as well as active non-suspended organisation members
+  if (!user.isPlatformAdmin && user.memberships.length === 0) {
     return null;
   }
 
   const passwordValid = await verifyPassword(parsed.data.password, user.passwordHash);
   if (!passwordValid) {
-    console.error("[Auth] Password verification failed:", email);
     return null;
   }
 

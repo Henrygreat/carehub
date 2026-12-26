@@ -78,25 +78,27 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-medium text-teal-700">Care</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">
-            Clients
+          <span className="inline-flex rounded-full bg-[#DCF0FE] px-3 py-0.5 text-xs font-semibold text-[#0C4A6E]">
+            Care
+          </span>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            People supported
           </h1>
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-500">
             Service users receiving care from your organisation.
           </p>
         </div>
         {canCreate && (
           <Link
             href="/clients/new"
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
           >
-            <UserPlus size={17} aria-hidden="true" /> Register client
+            <UserPlus size={15} aria-hidden="true" /> Register client
           </Link>
         )}
       </div>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-xs">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 sm:flex-row">
           <label className="relative flex-1">
             <span className="sr-only">Search clients</span>
@@ -182,17 +184,25 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
                   {result.data.map((client) => (
                     <tr key={client.id} className="hover:bg-slate-50/70">
                       <td className="px-5 py-4">
-                        <Link
-                          href={`/clients/${client.id}`}
-                          className="font-medium text-slate-900 hover:text-teal-800"
-                        >
-                          {client.firstName} {client.lastName}
-                        </Link>
-                        {client.preferredName && (
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            Prefers: {client.preferredName}
-                          </p>
-                        )}
+                        <div className="flex items-center gap-3">
+                          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-[#DCF0FE] text-xs font-bold text-[#0C4A6E]">
+                            {client.firstName.charAt(0)}
+                            {client.lastName.charAt(0)}
+                          </span>
+                          <div>
+                            <Link
+                              href={`/clients/${client.id}`}
+                              className="font-semibold text-slate-900 hover:text-[#1B8754]"
+                            >
+                              {client.firstName} {client.lastName}
+                            </Link>
+                            {client.preferredName && (
+                              <p className="mt-0.5 text-xs text-slate-500">
+                                Prefers: {client.preferredName}
+                              </p>
+                            )}
+                          </div>
+                        </div>
                       </td>
                       <td className="px-5 py-4 text-sm text-slate-600">
                         {client.clientReference}

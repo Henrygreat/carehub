@@ -13,6 +13,7 @@ export default tseslint.config(
       "playwright-report/**",
       "next-env.d.ts",
       "node_modules/**",
+      "apps/mobile/**",
     ],
   },
   js.configs.recommended,

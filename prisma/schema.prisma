@@ -233,6 +233,11 @@ model Organisation {
   onboarding              OrganisationOnboarding?
   // Phase 7: Pilot Feedback
   pilotFeedback           PilotFeedback[]
+  // Phase 8: eMAR & Mobile
+  clientMedications       ClientMedication[]
+  medicationAdmins        MedicationAdministration[]
+  mobileSessions          MobileSessionToken[]
+  devicePushTokens        DevicePushToken[]
 
   @@map("organisations")
 }
@@ -260,6 +265,9 @@ model User {
   // Phase 7: Pilot Feedback
   submittedFeedback       PilotFeedback[]           @relation("FeedbackSubmitter")
   resolvedFeedback        PilotFeedback[]           @relation("FeedbackResolver")
+  // Phase 8: Mobile Sessions & Push Tokens
+  mobileSessions          MobileSessionToken[]
+  devicePushTokens        DevicePushToken[]
 
   @@map("users")
 }
@@ -283,8 +291,11 @@ model Membership {
   reviewingIncidents  Incident[]            @relation("IncidentReviewer")
   // Phase 4
   notifications       Notification[]
-  reviewedAbsences    StaffAbsence[]        @relation("AbsenceReviewer")
-  schedulingOverrides SchedulingOverride[]
+  reviewedAbsences        StaffAbsence[]             @relation("AbsenceReviewer")
+  schedulingOverrides     SchedulingOverride[]
+  // Phase 8: eMAR
+  administeredMedications MedicationAdministration[] @relation("MedAdminBy")
+  witnessedMedications    MedicationAdministration[] @relation("MedWitnessBy")
 
   @@unique([userId, organisationId])
   @@unique([id, organisationId])
@@ -423,6 +434,11 @@ model Client {
   addressLine2      String?
   city              String?
   postcode          String?
+  latitude          Decimal?           @db.Decimal(9, 6)
+  longitude         Decimal?           @db.Decimal(9, 6)
+  allergies         String[]           @default([])
+  dnacprStatus      String?
+  keySafeHint       String?
   careNotes         String?
   status            ClientStatus       @default(ACTIVE)
   createdAt         DateTime           @default(now())
@@ -434,6 +450,9 @@ model Client {
   // Phase 3
   carePlans         CarePlan[]
   incidents         Incident[]
+  // Phase 8: eMAR
+  medications       ClientMedication[]
+  medicationAdmins  MedicationAdministration[]
 
   @@unique([clientReference, organisationId])
   @@unique([id, organisationId])
@@ -469,6 +488,12 @@ model CareVisit {
   scheduledEnd        DateTime              @db.Time
   actualStart         DateTime?
   actualEnd           DateTime?
+  // Phase 8: Electronic Call Monitoring (ECM) GPS & variance
+  checkInLat          Decimal?              @db.Decimal(9, 6)
+  checkInLng          Decimal?              @db.Decimal(9, 6)
+  checkOutLat         Decimal?              @db.Decimal(9, 6)
+  checkOutLng         Decimal?              @db.Decimal(9, 6)
+  ecmVarianceMinutes  Int?
   status              VisitStatus           @default(SCHEDULED)
   visitType           String?
   notes               String?
@@ -485,8 +510,11 @@ model CareVisit {
   incidents           Incident[]
   // Phase 4
   schedulingOverrides SchedulingOverride[]
+  // Phase 8: eMAR
+  medicationAdmins    MedicationAdministration[]
 
   @@index([organisationId, scheduledDate])
+  @@index([organisationId, staffProfileId, scheduledDate])
   @@index([organisationId, clientId])
   @@index([organisationId, staffProfileId])
   @@index([organisationId, status])
@@ -697,9 +725,15 @@ model Incident {
   immediateAction   String?
   followUpRequired  Boolean          @default(false)
   followUpNotes     String?
-  resolutionNotes   String?
-  resolvedAt        DateTime?
-  createdAt         DateTime         @default(now())
+  resolutionNotes      String?
+  resolvedAt           DateTime?
+  // Phase 8: Interactive Body Map & CQC/RIDDOR compliance
+  bodyMapMarkers       Json?
+  safeguardingReferred Boolean          @default(false)
+  cqcNotifiable        Boolean          @default(false)
+  riddorReportable     Boolean          @default(false)
+  familyNotifiedAt     DateTime?
+  createdAt            DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
   organisation      Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
   client            Client?          @relation(fields: [clientId, organisationId], references: [id, organisationId], onDelete: SetNull)
@@ -1094,4 +1128,102 @@ model PilotFeedback {
   @@index([submittedById])
   @@index([createdAt])
   @@map("pilot_feedback")
+}
+
+// =============================================================================
+// Phase 8: eMAR, Electronic Call Monitoring & Mobile Bearer Auth Models
+// =============================================================================
+
+enum MedicationAdminStatus {
+  GIVEN
+  REFUSED
+  OMITTED
+  NOT_AVAILABLE
+  SELF_ADMINISTERED
+  HOSPITAL
+}
+
+model ClientMedication {
+  id               String                     @id @default(uuid()) @db.Uuid
+  organisationId   String                     @db.Uuid
+  clientId         String                     @db.Uuid
+  name             String
+  dosage           String
+  route            String                     @default("Oral")
+  scheduleTimes    String[]                   @default(["08:00"])
+  instructions     String?
+  isPrn            Boolean                    @default(false)
+  prnProtocol      String?
+  isControlledDrug Boolean                    @default(false)
+  stockCount       Int?
+  prescriber       String?
+  isActive         Boolean                    @default(true)
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+  organisation     Organisation               @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  client           Client                     @relation(fields: [clientId, organisationId], references: [id, organisationId], onDelete: Cascade)
+  administrations  MedicationAdministration[]
+
+  @@index([organisationId, clientId, isActive])
+  @@map("client_medications")
+}
+
+model MedicationAdministration {
+  id               String                @id @default(uuid()) @db.Uuid
+  organisationId   String                @db.Uuid
+  clientId         String                @db.Uuid
+  medicationId     String                @db.Uuid
+  visitId          String?               @db.Uuid
+  administeredById String                @db.Uuid
+  witnessedById    String?               @db.Uuid
+  status           MedicationAdminStatus
+  doseGiven        String?
+  prnReason        String?
+  outcomeNotes     String?
+  administeredAt   DateTime              @default(now())
+  createdAt        DateTime              @default(now())
+  organisation     Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  client           Client                @relation(fields: [clientId, organisationId], references: [id, organisationId], onDelete: Cascade)
+  medication       ClientMedication      @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  visit            CareVisit?            @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  administeredBy   Membership            @relation("MedAdminBy", fields: [administeredById, organisationId], references: [id, organisationId], onDelete: Restrict)
+  witnessedBy      Membership?           @relation("MedWitnessBy", fields: [witnessedById, organisationId], references: [id, organisationId], onDelete: Restrict)
+
+  @@index([organisationId, administeredAt])
+  @@index([organisationId, clientId, administeredAt])
+  @@map("medication_administrations")
+}
+
+model MobileSessionToken {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String       @db.Uuid
+  organisationId String       @db.Uuid
+  tokenHash      String       @unique
+  deviceName     String?
+  platform       String?
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  lastUsedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("mobile_session_tokens")
+}
+
+model DevicePushToken {
+  id             String       @id @default(uuid()) @db.Uuid
+  userId         String       @db.Uuid
+  organisationId String       @db.Uuid
+  expoPushToken  String       @unique
+  platform       String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId, userId])
+  @@map("device_push_tokens")
 }

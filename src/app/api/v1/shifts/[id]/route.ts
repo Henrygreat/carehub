@@ -66,6 +66,10 @@ export async function GET(
           },
         },
         careNotes: {
+          where:
+            context.membership.role === "CARE_WORKER"
+              ? { isPrivate: false }
+              : undefined,
           select: {
             id: true,
             content: true,

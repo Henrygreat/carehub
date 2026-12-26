@@ -24,8 +24,6 @@ import { PrismaClient } from "@prisma/client";
 import { createInterface } from "readline";
 import { requireDatabaseUrl } from "../src/lib/environment";
 
-const SCRIPT_ACTOR_ID = "00000000-0000-0000-0000-000000000000"; // System actor
-
 async function main() {
   const email = process.argv[2]?.trim().toLowerCase();
 

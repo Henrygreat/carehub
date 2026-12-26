@@ -8,10 +8,8 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  FileText,
   Palmtree,
   RefreshCw,
-  User,
   XCircle,
 } from "lucide-react";
 
@@ -39,18 +37,17 @@ type NotificationsResponse = {
 };
 
 const typeIcons: Record<string, React.ReactNode> = {
-  NEW_ASSIGNMENT: <Calendar size={18} className="text-teal-600" />,
+  ASSIGNMENT_NEW: <Calendar size={18} className="text-teal-600" />,
   ASSIGNMENT_CHANGED: <Clock size={18} className="text-blue-600" />,
   ASSIGNMENT_CANCELLED: <XCircle size={18} className="text-rose-600" />,
-  UNASSIGNED_VISIT: <AlertCircle size={18} className="text-amber-600" />,
-  MISSED_VISIT: <AlertCircle size={18} className="text-rose-600" />,
+  VISIT_UPCOMING: <Clock size={18} className="text-teal-600" />,
+  VISIT_UNASSIGNED: <AlertCircle size={18} className="text-amber-600" />,
+  VISIT_MISSED: <AlertCircle size={18} className="text-rose-600" />,
   LEAVE_APPROVED: <CheckCircle2 size={18} className="text-emerald-600" />,
   LEAVE_REJECTED: <XCircle size={18} className="text-rose-600" />,
-  LEAVE_REQUEST: <Palmtree size={18} className="text-amber-600" />,
-  INCIDENT_CREATED: <AlertCircle size={18} className="text-rose-600" />,
-  CARE_PLAN_UPDATED: <FileText size={18} className="text-blue-600" />,
-  SHIFT_REMINDER: <Clock size={18} className="text-teal-600" />,
-  SYSTEM: <Bell size={18} className="text-slate-600" />,
+  LEAVE_REQUESTED: <Palmtree size={18} className="text-amber-600" />,
+  CONFLICT_DETECTED: <AlertCircle size={18} className="text-amber-600" />,
+  GENERAL: <Bell size={18} className="text-slate-600" />,
 };
 
 function formatTimeAgo(dateString: string): string {
@@ -158,7 +155,7 @@ export function NotificationsList() {
         case "Shift":
           return `/shifts/${notification.entityId}`;
         case "StaffAbsence":
-          return `/staff/absences/${notification.entityId}`;
+          return `/staff`;
         case "Incident":
           return `/incidents/${notification.entityId}`;
         case "CarePlan":

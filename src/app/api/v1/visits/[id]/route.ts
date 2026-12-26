@@ -59,7 +59,7 @@ export async function GET(
             addressLine2: true,
             city: true,
             postcode: true,
-            careNotes: true,
+            ...(context.membership.role !== "CARE_WORKER" ? { careNotes: true } : {}),
             emergencyContacts: {
               select: {
                 id: true,
@@ -81,6 +81,10 @@ export async function GET(
           },
         },
         careNotes: {
+          where:
+            context.membership.role === "CARE_WORKER"
+              ? { isPrivate: false }
+              : undefined,
           select: {
             id: true,
             content: true,

@@ -79,12 +79,6 @@ const ORG_B_USERS = {
   },
 };
 
-// Platform Admin (no organisation membership)
-const PLATFORM_ADMIN = {
-  userId: "p0000001-0000-4000-8000-000000000001",
-  isPlatformAdmin: true,
-};
-
 // Test data IDs
 const TEST_DATA = {
   orgA_staff1: "as000001-0000-4000-8000-000000000001",
@@ -183,10 +177,10 @@ import { GET as getStaff, POST as createStaff } from "@/app/api/v1/staff/route";
 import { GET as getStaffMember, PATCH as updateStaff } from "@/app/api/v1/staff/[id]/route";
 import { POST as deactivateStaff } from "@/app/api/v1/staff/[id]/deactivate/route";
 import { GET as getClients, POST as createClient } from "@/app/api/v1/clients/route";
-import { GET as getClientById, PATCH as updateClient } from "@/app/api/v1/clients/[id]/route";
-import { GET as getVisits, POST as createVisit } from "@/app/api/v1/visits/route";
-import { GET as getIncidents, POST as createIncident } from "@/app/api/v1/incidents/route";
-import { GET as getCarePlans, POST as createCarePlan } from "@/app/api/v1/care-plans/route";
+import { GET as getClientById } from "@/app/api/v1/clients/[id]/route";
+import { GET as getVisits } from "@/app/api/v1/visits/route";
+import { GET as getIncidents } from "@/app/api/v1/incidents/route";
+import { GET as getCarePlans } from "@/app/api/v1/care-plans/route";
 import { GET as getBranches, POST as createBranch } from "@/app/api/v1/branches/route";
 import { GET as getPlatformOrgs } from "@/app/api/v1/platform-admin/organisations/route";
 

@@ -129,42 +129,40 @@ export function IncidentDirectory({ canCreate }: { canCreate: boolean }) {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Incidents</h1>
-          <p className="mt-1 text-sm text-slate-500">Track and manage incident reports</p>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Incidents &amp; alerts
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">Track, investigate, and resolve care incidents</p>
         </div>
         {canCreate && (
           <Link
             href="/incidents/new"
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
           >
             <Plus size={16} /> Report incident
           </Link>
         )}
       </div>
 
-      {/* Stats */}
+      {/* Pastel Stats */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-2xl font-semibold text-slate-900">{total}</div>
-          <div className="text-sm text-slate-500">Total incidents</div>
+        <div className="pastel-card-lavender rounded-3xl border p-5">
+          <div className="text-xs font-semibold text-[#4C1D95]/80">Total incidents</div>
+          <div className="mt-1.5 text-3xl font-bold text-slate-900">{total}</div>
         </div>
-        <div className={`rounded-xl border p-4 ${openCount > 0 ? "border-rose-200 bg-rose-50" : "border-slate-200 bg-white"}`}>
-          <div className={`text-2xl font-semibold ${openCount > 0 ? "text-rose-600" : "text-slate-400"}`}>
-            {openCount}
-          </div>
-          <div className="text-sm text-slate-500">Open</div>
+        <div className="pastel-card-peach rounded-3xl border p-5">
+          <div className="text-xs font-semibold text-[#9A3412]/80">Open</div>
+          <div className="mt-1.5 text-3xl font-bold text-slate-900">{openCount}</div>
         </div>
-        <div className={`rounded-xl border p-4 ${criticalCount > 0 ? "border-rose-200 bg-rose-50" : "border-slate-200 bg-white"}`}>
-          <div className={`text-2xl font-semibold ${criticalCount > 0 ? "text-rose-600" : "text-slate-400"}`}>
-            {criticalCount}
-          </div>
-          <div className="text-sm text-slate-500">Critical</div>
+        <div className="rounded-3xl border border-rose-200 bg-[#FFE4E6] p-5">
+          <div className="text-xs font-semibold text-rose-900/80">Critical</div>
+          <div className="mt-1.5 text-3xl font-bold text-rose-700">{criticalCount}</div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-2xl font-semibold text-emerald-600">
+        <div className="pastel-card-mint rounded-3xl border p-5">
+          <div className="text-xs font-semibold text-[#065F46]/80">Resolved</div>
+          <div className="mt-1.5 text-3xl font-bold text-slate-900">
             {incidents.filter((i) => i.status === "RESOLVED" || i.status === "CLOSED").length}
           </div>
-          <div className="text-sm text-slate-500">Resolved</div>
         </div>
       </div>
 

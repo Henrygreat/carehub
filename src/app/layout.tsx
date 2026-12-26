@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { ToastProvider } from "@/components/ui/toast-provider";
 import "./globals.css";
 
 const inter = Inter({
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
   keywords: ["care management", "domiciliary care", "healthcare", "staff management", "scheduling"],
   authors: [{ name: "EnCare" }],
   creator: "EnCare",
-  metadataBase: new URL(process.env.NEXTAUTH_URL ?? "http://localhost:3000"),
+  metadataBase: new URL(process.env.APP_URL ?? process.env.NEXTAUTH_URL ?? "http://localhost:3000"),
   openGraph: {
     type: "website",
     locale: "en_GB",
@@ -44,8 +45,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en-GB" className={inter.variable}>
-      <body className="antialiased">{children}</body>
+    <html lang="en-GB" className={inter.variable} suppressHydrationWarning>
+      <body className="antialiased">
+        <ToastProvider>{children}</ToastProvider>
+      </body>
     </html>
   );
 }

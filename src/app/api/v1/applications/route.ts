@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { hasValidOrigin, jsonError } from "@/lib/api";
 import { submitApplicationSchema } from "@/lib/validation";
-import { enforceRequestRateLimit, RateLimitError } from "@/lib/rate-limit";
+import { enforceRequestRateLimit } from "@/lib/rate-limit";
 
 /**
  * POST /api/v1/applications
@@ -9,6 +10,10 @@ import { enforceRequestRateLimit, RateLimitError } from "@/lib/rate-limit";
  */
 export async function POST(request: Request) {
   try {
+    if (!hasValidOrigin(request)) {
+      return NextResponse.json({ error: "Invalid request origin." }, { status: 403 });
+    }
+
     // Rate limit: 5 applications per hour per IP
     await enforceRequestRateLimit(request, "application:submit", 5, 60 * 60);
 
@@ -24,34 +29,26 @@ export async function POST(request: Request) {
 
     const data = parsed.data;
 
-    // Check for duplicate pending/submitted applications with same email
-    const existingApplication = await db.organisationApplication.findFirst({
-      where: {
-        primaryContactEmail: data.primaryContactEmail,
-        status: { in: ["DRAFT", "SUBMITTED", "UNDER_REVIEW"] },
-      },
-      select: { id: true, status: true },
-    });
+    const [existingApplication, existingUser] = await Promise.all([
+      db.organisationApplication.findFirst({
+        where: {
+          primaryContactEmail: data.primaryContactEmail,
+          status: { in: ["DRAFT", "SUBMITTED", "UNDER_REVIEW"] },
+        },
+        select: { id: true },
+      }),
+      db.user.findUnique({
+        where: { email: data.primaryContactEmail },
+        select: { id: true },
+      }),
+    ]);
 
-    if (existingApplication) {
+    if (existingApplication || existingUser) {
       return NextResponse.json(
         {
-          error: "An application with this email address is already pending review.",
-          existingStatus: existingApplication.status,
+          error:
+            "Unable to submit a new application with this email address. Please sign in or contact support.",
         },
-        { status: 409 }
-      );
-    }
-
-    // Check if user already exists (they should use org invitation flow instead)
-    const existingUser = await db.user.findUnique({
-      where: { email: data.primaryContactEmail },
-      select: { id: true },
-    });
-
-    if (existingUser) {
-      return NextResponse.json(
-        { error: "An account with this email address already exists. Please contact support." },
         { status: 409 }
       );
     }
@@ -100,16 +97,6 @@ export async function POST(request: Request) {
       { status: 201 }
     );
   } catch (error) {
-    if (error instanceof RateLimitError) {
-      return NextResponse.json(
-        { error: "Too many application submissions. Please try again later." },
-        { status: 429 }
-      );
-    }
-    console.error("Application submission error:", error);
-    return NextResponse.json(
-      { error: "An unexpected error occurred. Please try again." },
-      { status: 500 }
-    );
+    return jsonError(error);
   }
 }

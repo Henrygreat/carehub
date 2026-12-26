@@ -39,6 +39,22 @@ export function jsonError(error: unknown) {
   ) {
     return NextResponse.json({ error: "A record with those details already exists." }, { status: 409 });
   }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2023"
+  ) {
+    return NextResponse.json({ error: "Invalid identifier format." }, { status: 400 });
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "P2025"
+  ) {
+    return NextResponse.json({ error: "Record not found." }, { status: 404 });
+  }
   console.error("Request failed", error instanceof Error ? error.name : "UnknownError");
   return NextResponse.json({ error: "Unable to complete the request." }, { status: 500 });
 }
@@ -51,6 +67,12 @@ export function validationError(issues: unknown) {
 }
 
 export function hasValidOrigin(request: Request) {
+  // Native mobile API requests authenticated with Bearer tokens are immune to browser cookie CSRF
+  const authHeader = request.headers.get("authorization");
+  if (authHeader && authHeader.startsWith("Bearer ") && authHeader.length > 20) {
+    return true;
+  }
+
   const origin = request.headers.get("origin");
   if (!origin) return false;
   const appOrigin = requireAppUrl(process.env.APP_URL);

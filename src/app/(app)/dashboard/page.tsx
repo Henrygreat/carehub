@@ -3,42 +3,89 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Bell,
-  BriefcaseBusiness,
-  Calendar,
-  CalendarRange,
-  CheckCircle,
+  Building2,
+  CheckCircle2,
+  ClipboardList,
   Clock,
-  Heart,
+  KeyRound,
+  MapPin,
   Palmtree,
-  TrendingUp,
-  UserRoundPlus,
-  UsersRound,
-  XCircle,
+  Phone,
+  Pill,
+  ShieldAlert,
 } from "lucide-react";
+import { auth } from "@/auth";
 import { resolveTenantContext } from "@/lib/tenant";
 import { db } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions";
+import {
+  QuickNewMenu,
+  StatusDonutChart,
+  WeeklyDeliveryChart,
+  type DailyBarPoint,
+} from "@/components/dashboard-charts";
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage() {
-  const context = await resolveTenantContext();
-  const canViewStaff = hasPermission(context.membership.role, "staff:read");
-  const canViewClients = hasPermission(context.membership.role, "clients:read");
-  const canViewVisits = hasPermission(context.membership.role, "visits:read");
-  const canViewShifts = hasPermission(context.membership.role, "shifts:read");
-  const canViewRota = hasPermission(context.membership.role, "rota:read");
-  const canApproveAbsence = hasPermission(context.membership.role, "absence:approve");
-  const canViewNotifications = hasPermission(context.membership.role, "notifications:read");
+function formatTimeValue(date: Date): string {
+  const hours = String(date.getUTCHours()).padStart(2, "0");
+  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
 
-  const today = new Date();
+function getGreeting(now: Date): string {
+  const hour = now.getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function getAvatarTone(seed: string): string {
+  const tones = [
+    "bg-[#DCF0FE] text-[#0C4A6E]",
+    "bg-[#ECE6FE] text-[#4C1D95]",
+    "bg-[#DCF6E8] text-[#065F46]",
+    "bg-[#FDE7DC] text-[#9A3412]",
+    "bg-amber-100 text-amber-900",
+    "bg-rose-100 text-rose-800",
+  ];
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) % tones.length;
+  }
+  return tones[Math.abs(hash) % tones.length];
+}
+
+function getInitials(firstName: string, lastName: string): string {
+  return `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase();
+}
+
+export default async function DashboardPage() {
+  const session = await auth();
+  const context = await resolveTenantContext(session);
+  const role = context.membership.role;
+  const isCareWorker = role === "CARE_WORKER";
+  const isManagerial = ["ORG_ADMIN", "MANAGER", "COORDINATOR"].includes(role);
+
+  const canViewStaff = hasPermission(role, "staff:read");
+  const canViewClients = hasPermission(role, "clients:read");
+  const canViewVisits = hasPermission(role, "visits:read");
+  const canApproveAbsence = hasPermission(role, "absence:approve");
+  const canViewNotifications = hasPermission(role, "notifications:read");
+
+  const now = new Date();
+  const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
 
-  // Build visit/shift scope based on role
+  // 7-day window for weekly bar chart
+  const sevenDaysAgo = new Date(today);
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+
+  // Fail closed for CARE_WORKER without a linked StaffProfile
   let staffProfileId: string | undefined;
-  if (context.membership.role === "CARE_WORKER") {
+  if (isCareWorker) {
     const staffProfile = await db.staffProfile.findFirst({
       where: {
         membershipUserId: context.userId,
@@ -49,510 +96,876 @@ export default async function DashboardPage() {
     staffProfileId = staffProfile?.id;
   }
 
-  const staffScope = {
-    organisationId: context.organisation.id,
-    ...(context.membership.role === "CARE_WORKER"
-      ? { membershipUserId: context.userId }
-      : {}),
-  };
+  const scopedStaffId = isCareWorker ? (staffProfileId ?? "__unlinked_staff__") : undefined;
+  const orgId = context.organisation.id;
 
   const visitScope = {
-    organisationId: context.organisation.id,
-    ...(staffProfileId ? { staffProfileId } : {}),
+    organisationId: orgId,
+    ...(scopedStaffId ? { staffProfileId: scopedStaffId } : {}),
   };
 
-  const shiftScope = {
-    organisationId: context.organisation.id,
-    ...(staffProfileId
-      ? { assignments: { some: { staffProfileId } } }
-      : {}),
-  };
-
-  // Calculate week boundaries for utilization
-  const weekStart = new Date(today);
-  const dayOfWeek = weekStart.getDay();
-  const diff = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  weekStart.setDate(weekStart.getDate() + diff);
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekStart.getDate() + 7);
-
-  // Fetch all metrics in parallel
   const [
-    totalStaff,
-    activeStaff,
-    pendingInvitations,
     activeClients,
-    todaysVisits,
-    completedVisitsToday,
-    missedVisitsToday,
-    unassignedVisitsToday,
-    todaysShifts,
-    unassignedShiftsToday,
-    staffOnLeaveToday,
-    pendingLeaveRequests,
+    activeStaff,
+    totalStaff,
+    branchCount,
     unreadNotifications,
-    weeklyVisitsCompleted,
-    weeklyVisitsTotal,
+    todaysVisitsList,
+    last7DaysVisits,
+    activeMedicationsCount,
+    todaysMarRecords,
+    todaysCareNotesCount,
+    openIncidents,
+    lowStockMeds,
+    overdueCarePlans,
+    pendingLeaveRequests,
+    staffOnLeaveToday,
+    recentClients,
   ] = await Promise.all([
-    // Staff metrics
-    canViewStaff ? db.staffProfile.count({ where: staffScope }) : Promise.resolve(0),
+    canViewClients && !isCareWorker
+      ? db.client.count({ where: { organisationId: orgId, status: "ACTIVE" } })
+      : canViewClients && staffProfileId
+        ? db.client.count({
+            where: {
+              organisationId: orgId,
+              status: "ACTIVE",
+              careVisits: { some: { staffProfileId } },
+            },
+          })
+        : Promise.resolve(0),
     canViewStaff
       ? db.staffProfile.count({
-          where: { ...staffScope, employmentStatus: "ACTIVE" },
-        })
-      : Promise.resolve(0),
-    context.membership.role === "ORG_ADMIN"
-      ? db.invitation.count({
           where: {
-            organisationId: context.organisation.id,
-            acceptedAt: null,
-            expiresAt: { gt: new Date() },
+            organisationId: orgId,
+            employmentStatus: "ACTIVE",
+            ...(isCareWorker ? { membershipUserId: context.userId } : {}),
           },
         })
       : Promise.resolve(0),
-    // Client metrics
-    canViewClients
-      ? db.client.count({
-          where: { organisationId: context.organisation.id, status: "ACTIVE" },
+    canViewStaff
+      ? db.staffProfile.count({
+          where: {
+            organisationId: orgId,
+            ...(isCareWorker ? { membershipUserId: context.userId } : {}),
+          },
         })
       : Promise.resolve(0),
-    // Visit metrics
-    canViewVisits
-      ? db.careVisit.count({
-          where: {
-            ...visitScope,
-            scheduledDate: { gte: today, lt: tomorrow },
-          },
+    hasPermission(role, "branches:read")
+      ? db.branch.count({ where: { organisationId: orgId, status: "ACTIVE" } })
+      : Promise.resolve(0),
+    canViewNotifications
+      ? db.notification.count({
+          where: { recipientId: context.membership.id, isRead: false },
         })
       : Promise.resolve(0),
     canViewVisits
-      ? db.careVisit.count({
+      ? db.careVisit.findMany({
           where: {
             ...visitScope,
             scheduledDate: { gte: today, lt: tomorrow },
-            status: "COMPLETED",
-          },
-        })
-      : Promise.resolve(0),
-    canViewVisits
-      ? db.careVisit.count({
-          where: {
-            ...visitScope,
-            scheduledDate: { gte: today, lt: tomorrow },
-            status: "MISSED",
-          },
-        })
-      : Promise.resolve(0),
-    canViewVisits && !staffProfileId
-      ? db.careVisit.count({
-          where: {
-            organisationId: context.organisation.id,
-            scheduledDate: { gte: today, lt: tomorrow },
-            staffProfileId: null,
             status: { not: "CANCELLED" },
           },
-        })
-      : Promise.resolve(0),
-    // Shift metrics
-    canViewShifts
-      ? db.shift.count({
-          where: {
-            ...shiftScope,
-            scheduledDate: { gte: today, lt: tomorrow },
+          select: {
+            id: true,
+            status: true,
+            scheduledStart: true,
+            scheduledEnd: true,
+            visitType: true,
+            staffProfileId: true,
+            client: {
+              select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                postcode: true,
+                phone: true,
+                keySafeHint: true,
+                allergies: true,
+              },
+            },
           },
+          orderBy: { scheduledStart: "asc" },
         })
-      : Promise.resolve(0),
-    canViewShifts && !staffProfileId
-      ? db.shift.count({
+      : Promise.resolve([]),
+    canViewVisits
+      ? db.careVisit.findMany({
           where: {
-            organisationId: context.organisation.id,
-            scheduledDate: { gte: today, lt: tomorrow },
+            ...visitScope,
+            scheduledDate: { gte: sevenDaysAgo, lt: tomorrow },
             status: { not: "CANCELLED" },
-            assignments: { none: {} },
+          },
+          select: {
+            scheduledDate: true,
+            status: true,
+          },
+        })
+      : Promise.resolve([]),
+    canViewVisits && !isCareWorker
+      ? db.clientMedication.count({
+          where: { organisationId: orgId, isActive: true },
+        })
+      : Promise.resolve(0),
+    canViewVisits && !isCareWorker
+      ? db.medicationAdministration.findMany({
+          where: {
+            organisationId: orgId,
+            administeredAt: { gte: today, lt: tomorrow },
+          },
+          select: { status: true },
+        })
+      : Promise.resolve([]),
+    canViewVisits && !isCareWorker
+      ? db.careNote.count({
+          where: {
+            organisationId: orgId,
+            createdAt: { gte: today, lt: tomorrow },
           },
         })
       : Promise.resolve(0),
-    // Phase 4: Staff on leave today
-    canViewStaff && !staffProfileId
+    hasPermission(role, "incidents:read")
+      ? db.incident.findMany({
+          where: {
+            organisationId: orgId,
+            status: { in: ["OPEN", "UNDER_REVIEW"] },
+            ...(isCareWorker ? { reportedById: context.membership.id } : {}),
+          },
+          select: {
+            id: true,
+            incidentReference: true,
+            category: true,
+            severity: true,
+            status: true,
+            client: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: [{ severity: "desc" }, { occurredAt: "desc" }],
+          take: 5,
+        })
+      : Promise.resolve([]),
+    isManagerial
+      ? db.clientMedication.findMany({
+          where: {
+            organisationId: orgId,
+            isActive: true,
+            stockCount: { lte: 5 },
+          },
+          select: {
+            id: true,
+            name: true,
+            dosage: true,
+            stockCount: true,
+            client: { select: { firstName: true, lastName: true } },
+          },
+          take: 3,
+        })
+      : Promise.resolve([]),
+    isManagerial
+      ? db.carePlan.findMany({
+          where: {
+            organisationId: orgId,
+            status: "ACTIVE",
+            reviewDate: { lt: today },
+          },
+          select: {
+            id: true,
+            title: true,
+            reviewDate: true,
+            client: { select: { firstName: true, lastName: true } },
+          },
+          orderBy: { reviewDate: "asc" },
+          take: 3,
+        })
+      : Promise.resolve([]),
+    canApproveAbsence
+      ? db.staffAbsence.count({
+          where: { organisationId: orgId, status: "PENDING" },
+        })
+      : Promise.resolve(0),
+    canViewStaff && !isCareWorker
       ? db.staffAbsence.count({
           where: {
-            organisationId: context.organisation.id,
+            organisationId: orgId,
             status: "APPROVED",
             startDate: { lte: today },
             endDate: { gte: today },
           },
         })
       : Promise.resolve(0),
-    // Phase 4: Pending leave requests
-    canApproveAbsence
-      ? db.staffAbsence.count({
-          where: {
-            organisationId: context.organisation.id,
-            status: "PENDING",
+    canViewClients && !isCareWorker
+      ? db.client.findMany({
+          where: { organisationId: orgId, status: "ACTIVE" },
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            preferredName: true,
+            addressLine1: true,
+            city: true,
+            postcode: true,
+            updatedAt: true,
+            carePlans: {
+              where: { status: "ACTIVE", reviewDate: { lt: today } },
+              select: { id: true },
+              take: 1,
+            },
           },
+          orderBy: { updatedAt: "desc" },
+          take: 5,
         })
-      : Promise.resolve(0),
-    // Phase 4: Unread notifications
-    canViewNotifications
-      ? db.notification.count({
-          where: {
-            recipientId: context.membership.id,
-            isRead: false,
-          },
-        })
-      : Promise.resolve(0),
-    // Phase 4: Weekly visits completed (for utilization)
-    canViewVisits && !staffProfileId
-      ? db.careVisit.count({
-          where: {
-            organisationId: context.organisation.id,
-            scheduledDate: { gte: weekStart, lt: weekEnd },
-            status: "COMPLETED",
-          },
-        })
-      : Promise.resolve(0),
-    // Phase 4: Weekly visits total (for utilization)
-    canViewVisits && !staffProfileId
-      ? db.careVisit.count({
-          where: {
-            organisationId: context.organisation.id,
-            scheduledDate: { gte: weekStart, lt: weekEnd },
-            status: { not: "CANCELLED" },
-          },
-        })
-      : Promise.resolve(0),
+      : Promise.resolve([]),
   ]);
 
-  // Build metrics array based on permissions
-  type Metric = {
-    label: string;
-    value: number;
-    icon: typeof UsersRound;
-    note: string;
-    color?: string;
-    href?: string;
+  // Compute Today visit metrics
+  const visitsTotalToday = todaysVisitsList.length;
+  const visitsCompletedToday = todaysVisitsList.filter((v) => v.status === "COMPLETED").length;
+  const visitsInProgressToday = todaysVisitsList.filter((v) => v.status === "IN_PROGRESS").length;
+  const visitsMissedToday = todaysVisitsList.filter((v) => v.status === "MISSED").length;
+  const visitsScheduledToday = todaysVisitsList.filter((v) => v.status === "SCHEDULED").length;
+
+  // Staff on duty today by shift window
+  const staffOnDutyIds = new Set(
+    todaysVisitsList.map((v) => v.staffProfileId).filter(Boolean)
+  );
+  const morningStaff = new Set<string>();
+  const afternoonStaff = new Set<string>();
+  const eveningStaff = new Set<string>();
+  for (const v of todaysVisitsList) {
+    if (!v.staffProfileId) continue;
+    const hr = v.scheduledStart.getUTCHours();
+    if (hr < 12) morningStaff.add(v.staffProfileId);
+    else if (hr < 17) afternoonStaff.add(v.staffProfileId);
+    else eveningStaff.add(v.staffProfileId);
+  }
+
+  // Weekly completion percentage
+  const weeklyCompleted = last7DaysVisits.filter((v) => v.status === "COMPLETED").length;
+  const weeklyRate =
+    last7DaysVisits.length > 0
+      ? Math.round((weeklyCompleted / last7DaysVisits.length) * 100)
+      : 100;
+
+  // Build 7-day bar chart series
+  const dailyChartPoints: DailyBarPoint[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(sevenDaysAgo);
+    d.setDate(sevenDaysAgo.getDate() + i);
+    const key = d.toISOString().split("T")[0];
+    const dayVisits = last7DaysVisits.filter(
+      (v) => v.scheduledDate.toISOString().split("T")[0] === key
+    );
+    dailyChartPoints.push({
+      label: d.toLocaleDateString("en-GB", { weekday: "short" }),
+      completed: dayVisits.filter((v) => v.status === "COMPLETED").length,
+      scheduled: dayVisits.filter(
+        (v) => v.status === "SCHEDULED" || v.status === "IN_PROGRESS"
+      ).length,
+      missed: dayVisits.filter((v) => v.status === "MISSED").length,
+    });
+  }
+
+  // eMAR breakdown
+  const marGiven = todaysMarRecords.filter(
+    (r) => r.status === "GIVEN" || r.status === "SELF_ADMINISTERED"
+  ).length;
+  const marMissedOrRefused = todaysMarRecords.filter(
+    (r) => r.status === "REFUSED" || r.status === "OMITTED" || r.status === "NOT_AVAILABLE"
+  ).length;
+  const marPending = Math.max(0, activeMedicationsCount - todaysMarRecords.length);
+
+  // Build Needs Attention action queue items
+  type AttentionItem = {
+    id: string;
+    title: string;
+    subtitle: string;
+    ctaLabel: string;
+    href: string;
+    badgeBg: string;
+    initials: string;
   };
+  const attentionItems: AttentionItem[] = [];
 
-  const metrics: Metric[] = [];
+  for (const inc of openIncidents.slice(0, 3)) {
+    const who = inc.client ? `${inc.client.firstName} ${inc.client.lastName}` : inc.incidentReference;
+    attentionItems.push({
+      id: `inc-${inc.id}`,
+      title: `${inc.category.replace("_", " ")} · ${who}`,
+      subtitle: `${inc.severity} incident, ${inc.status.toLowerCase().replace("_", " ")}`,
+      ctaLabel: "Open incident",
+      href: `/incidents/${inc.id}`,
+      badgeBg: inc.severity === "CRITICAL" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800",
+      initials: inc.client ? getInitials(inc.client.firstName, inc.client.lastName) : "IN",
+    });
+  }
 
-  // Staff metrics (existing)
-  if (canViewStaff) {
-    metrics.push({
-      label: "Team members",
-      value: totalStaff,
-      icon: UsersRound,
-      note: "Across your organisation",
+  for (const missed of todaysVisitsList.filter((v) => v.status === "MISSED").slice(0, 2)) {
+    attentionItems.push({
+      id: `miss-${missed.id}`,
+      title: `Missed visit · ${missed.client.firstName} ${missed.client.lastName}`,
+      subtitle: `Scheduled ${formatTimeValue(missed.scheduledStart)} – ${formatTimeValue(missed.scheduledEnd)}`,
+      ctaLabel: "Resolve",
+      href: `/visits/${missed.id}`,
+      badgeBg: "bg-rose-100 text-rose-700",
+      initials: getInitials(missed.client.firstName, missed.client.lastName),
+    });
+  }
+
+  for (const med of lowStockMeds) {
+    attentionItems.push({
+      id: `med-${med.id}`,
+      title: `Low stock · ${med.client.firstName} ${med.client.lastName}`,
+      subtitle: `${med.name} ${med.dosage} — ${med.stockCount ?? 0} remaining`,
+      ctaLabel: "Check eMAR",
+      href: "/medications",
+      badgeBg: "bg-[#FDE7DC] text-orange-800",
+      initials: getInitials(med.client.firstName, med.client.lastName),
+    });
+  }
+
+  for (const plan of overdueCarePlans) {
+    attentionItems.push({
+      id: `plan-${plan.id}`,
+      title: `Care plan review overdue · ${plan.client.firstName} ${plan.client.lastName}`,
+      subtitle: plan.reviewDate
+        ? `Was due ${plan.reviewDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`
+        : plan.title,
+      ctaLabel: "Start review",
+      href: `/care-plans/${plan.id}`,
+      badgeBg: "bg-[#ECE6FE] text-violet-800",
+      initials: getInitials(plan.client.firstName, plan.client.lastName),
+    });
+  }
+
+  if (pendingLeaveRequests > 0) {
+    attentionItems.push({
+      id: "leave-pending",
+      title: `${pendingLeaveRequests} staff leave request${pendingLeaveRequests > 1 ? "s" : ""} awaiting review`,
+      subtitle: "Review to keep the rota conflict-free",
+      ctaLabel: "Review",
       href: "/staff",
-    });
-    metrics.push({
-      label: "Active staff",
-      value: activeStaff,
-      icon: BriefcaseBusiness,
-      note: "Currently on your team",
-      href: "/staff",
+      badgeBg: "bg-amber-100 text-amber-800",
+      initials: "LV",
     });
   }
 
-  if (context.membership.role === "ORG_ADMIN") {
-    metrics.push({
-      label: "Open invitations",
-      value: pendingInvitations,
-      icon: UserRoundPlus,
-      note: "Awaiting a response",
-      href: "/settings/users",
-    });
-  }
+  const criticalCasesCount =
+    openIncidents.filter((i) => i.severity === "CRITICAL" || i.severity === "HIGH").length +
+    visitsMissedToday;
 
-  // Client metrics (Phase 2)
-  if (canViewClients) {
-    metrics.push({
-      label: "Active clients",
-      value: activeClients,
-      icon: Heart,
-      note: "Receiving care from your organisation",
-      href: "/clients",
-    });
-  }
+  const firstName = (session?.user?.name ?? "there").trim().split(/\s+/)[0];
+  const formattedDate = now.toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 
-  // Visit metrics (Phase 2)
-  if (canViewVisits) {
-    metrics.push({
-      label: "Today's visits",
-      value: todaysVisits,
-      icon: Calendar,
-      note: "Scheduled for today",
-      href: "/visits",
-    });
-    metrics.push({
-      label: "Completed today",
-      value: completedVisitsToday,
-      icon: CheckCircle,
-      note: "Visits finished today",
-      color: "emerald",
-      href: "/visits",
-    });
-    if (missedVisitsToday > 0) {
-      metrics.push({
-        label: "Missed visits",
-        value: missedVisitsToday,
-        icon: XCircle,
-        note: "Visits not completed",
-        color: "rose",
-        href: "/visits",
-      });
-    }
-    if (unassignedVisitsToday > 0 && !staffProfileId) {
-      metrics.push({
-        label: "Unassigned visits",
-        value: unassignedVisitsToday,
-        icon: AlertTriangle,
-        note: "Visits needing a carer",
-        color: "amber",
-        href: "/visits",
-      });
-    }
-  }
+  // Progress bar percentages
+  const vDenom = Math.max(1, visitsTotalToday);
+  const vCompPct = (visitsCompletedToday / vDenom) * 100;
+  const vProgPct = (visitsInProgressToday / vDenom) * 100;
+  const vMissPct = (visitsMissedToday / vDenom) * 100;
+  const vSchedPct = (visitsScheduledToday / vDenom) * 100;
 
-  // Shift metrics (Phase 2)
-  if (canViewShifts) {
-    metrics.push({
-      label: "Today's shifts",
-      value: todaysShifts,
-      icon: Clock,
-      note: "Fixed location shifts today",
-      href: "/shifts",
-    });
-    if (unassignedShiftsToday > 0 && !staffProfileId) {
-      metrics.push({
-        label: "Unassigned shifts",
-        value: unassignedShiftsToday,
-        icon: AlertTriangle,
-        note: "Shifts needing staff",
-        color: "amber",
-        href: "/shifts",
-      });
-    }
-  }
-
-  // Phase 4: Workforce metrics
-  if (canViewStaff && staffOnLeaveToday > 0 && !staffProfileId) {
-    metrics.push({
-      label: "Staff on leave",
-      value: staffOnLeaveToday,
-      icon: Palmtree,
-      note: "Absent today",
-      color: "amber",
-      href: "/staff",
-    });
-  }
-
-  if (canApproveAbsence && pendingLeaveRequests > 0) {
-    metrics.push({
-      label: "Leave requests",
-      value: pendingLeaveRequests,
-      icon: Palmtree,
-      note: "Awaiting approval",
-      color: "amber",
-      href: "/staff",
-    });
-  }
-
-  if (canViewNotifications && unreadNotifications > 0) {
-    metrics.push({
-      label: "Unread notifications",
-      value: unreadNotifications,
-      icon: Bell,
-      note: "New updates for you",
-      color: "teal",
-      href: "/notifications",
-    });
-  }
-
-  // Weekly completion rate
-  if (canViewVisits && weeklyVisitsTotal > 0 && !staffProfileId) {
-    const completionRate = Math.round((weeklyVisitsCompleted / weeklyVisitsTotal) * 100);
-    metrics.push({
-      label: "Weekly completion",
-      value: completionRate,
-      icon: TrendingUp,
-      note: `${weeklyVisitsCompleted}/${weeklyVisitsTotal} visits this week`,
-      color: completionRate >= 90 ? "emerald" : completionRate >= 75 ? "amber" : "rose",
-      href: "/rota",
-    });
-  }
+  const mDenom = Math.max(1, activeMedicationsCount, todaysMarRecords.length);
+  const mGivenPct = (marGiven / mDenom) * 100;
+  const mMissPct = (marMissedOrRefused / mDenom) * 100;
+  const mPendPct = (marPending / mDenom) * 100;
 
   return (
-    <div className="space-y-8">
-      <section className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+    <div className="space-y-6">
+      {/* Greeting & Top Controls */}
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <p className="text-sm font-medium text-teal-700">Your organisation</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-            Good to have you here
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            {getGreeting(now)}, {firstName}
           </h1>
-          <p className="mt-2 text-slate-500">
-            A clear view of your people and the work that keeps care moving.
-          </p>
+          <p className="mt-1 text-sm text-slate-500">{formattedDate}</p>
         </div>
-        {["ORG_ADMIN", "MANAGER"].includes(context.membership.role) && (
-          <Link
-            href="/staff/new"
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-800"
-          >
-            <UserRoundPlus size={17} aria-hidden="true" /> Add a team member
-          </Link>
-        )}
-      </section>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {metrics.map(({ label, value, note, icon: Icon, color, href }) => {
-          const colorClasses = {
-            teal: "bg-teal-50 text-teal-700",
-            emerald: "bg-emerald-50 text-emerald-700",
-            rose: "bg-rose-50 text-rose-700",
-            amber: "bg-amber-50 text-amber-700",
-          };
-          const iconColorClass = colorClasses[color as keyof typeof colorClasses] ?? colorClasses.teal;
-
-          const card = (
-            <article
-              className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${href ? "transition hover:border-teal-200 hover:shadow-md" : ""}`}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {hasPermission(role, "branches:read") && (
+            <Link
+              href="/settings/branches"
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
             >
-              <div className="flex items-start justify-between">
-                <div className={`grid size-10 place-items-center rounded-xl ${iconColorClass}`}>
-                  <Icon size={19} aria-hidden="true" />
-                </div>
-                <span className="text-3xl font-semibold tracking-tight text-slate-900">{value}</span>
-              </div>
-              <h2 className="mt-5 font-semibold text-slate-800">{label}</h2>
-              <p className="mt-1 text-sm text-slate-500">{note}</p>
-            </article>
-          );
-
-          return href ? (
-            <Link key={label} href={href}>
-              {card}
+              <Building2 size={14} className="text-emerald-600" aria-hidden="true" />
+              All branches {branchCount > 0 ? `(${branchCount})` : ""}
             </Link>
-          ) : (
-            <div key={label}>{card}</div>
-          );
-        })}
+          )}
+
+          {canViewNotifications && (
+            <Link
+              href="/notifications"
+              aria-label="Notifications"
+              className="relative inline-flex size-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:bg-slate-50"
+            >
+              <Bell size={17} aria-hidden="true" />
+              {unreadNotifications > 0 && (
+                <span className="absolute right-2 top-2 size-2 rounded-full bg-rose-500" />
+              )}
+            </Link>
+          )}
+
+          <QuickNewMenu
+            canCreateVisit={hasPermission(role, "visits:create")}
+            canCreateClient={hasPermission(role, "clients:create")}
+            canCreateStaff={hasPermission(role, "staff:create")}
+            canCreateIncident={hasPermission(role, "incidents:create")}
+          />
+        </div>
+      </header>
+
+      {/* 4 Vibrant Pastel KPI Hero Cards */}
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Link
+          href="/clients"
+          className="pastel-card-sky rounded-3xl border p-5 transition hover:-translate-y-0.5 hover:shadow-md"
+        >
+          <p className="text-xs font-semibold text-[#0C4A6E]/80">People supported</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{activeClients}</p>
+          <p className="mt-1.5 text-xs font-medium text-[#0C4A6E]">
+            {isCareWorker ? "Assigned to your run" : "Active care recipients"}
+          </p>
+        </Link>
+
+        <Link
+          href="/staff"
+          className="pastel-card-lavender rounded-3xl border p-5 transition hover:-translate-y-0.5 hover:shadow-md"
+        >
+          <p className="text-xs font-semibold text-[#4C1D95]/80">Active staff</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{activeStaff}</p>
+          <p className="mt-1.5 text-xs font-medium text-[#4C1D95]">
+            {staffOnLeaveToday > 0
+              ? `${staffOnLeaveToday} on leave today`
+              : `${totalStaff} total on team`}
+          </p>
+        </Link>
+
+        <Link
+          href="/rota"
+          className="pastel-card-mint rounded-3xl border p-5 transition hover:-translate-y-0.5 hover:shadow-md"
+        >
+          <p className="text-xs font-semibold text-[#065F46]/80">Delivery rate (7d)</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">{weeklyRate}%</p>
+          <p className="mt-1.5 text-xs font-medium text-[#065F46]">
+            {weeklyCompleted}/{last7DaysVisits.length} visits completed
+          </p>
+        </Link>
+
+        <Link
+          href="/incidents"
+          className="pastel-card-peach rounded-3xl border p-5 transition hover:-translate-y-0.5 hover:shadow-md"
+        >
+          <p className="text-xs font-semibold text-[#9A3412]/80">Critical &amp; attention</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
+            {criticalCasesCount}
+          </p>
+          <p className="mt-1.5 text-xs font-semibold text-[#B91C1C]">
+            {criticalCasesCount > 0 ? "Needs a manager" : "All clear today"}
+          </p>
+        </Link>
       </section>
 
-      {/* Quick Access Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {canViewStaff && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-semibold text-slate-900">Staff directory</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Keep staff details organised.
-                </p>
+      {/* Care Worker Today's Run */}
+      {isCareWorker && (
+        <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Today&apos;s run</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Your assigned care visits for today ({visitsCompletedToday}/{visitsTotalToday} completed).
+              </p>
+            </div>
+            <Link
+              href="/visits"
+              className="inline-flex items-center gap-1 rounded-full bg-[#DCF6E8] px-3.5 py-1.5 text-xs font-semibold text-[#146C43] hover:bg-[#c5f0d9]"
+            >
+              All visits <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+
+          {todaysVisitsList.length === 0 ? (
+            <p className="mt-4 rounded-2xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+              No visits are assigned to you for today.
+            </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {todaysVisitsList.map((visit) => {
+                const statusStyle =
+                  visit.status === "COMPLETED"
+                    ? "bg-[#DCF6E8] text-[#065F46]"
+                    : visit.status === "IN_PROGRESS"
+                      ? "bg-[#FEF3C7] text-[#92400E]"
+                      : visit.status === "MISSED"
+                        ? "bg-[#FFE4E6] text-[#9F1239]"
+                        : "bg-[#DCF0FE] text-[#0C4A6E]";
+
+                return (
+                  <div
+                    key={visit.id}
+                    className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-4 sm:flex-row sm:items-center"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 text-sm font-bold text-[#1B8754]">
+                          <Clock size={14} aria-hidden="true" />
+                          {formatTimeValue(visit.scheduledStart)} – {formatTimeValue(visit.scheduledEnd)}
+                        </span>
+                        <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${statusStyle}`}>
+                          {visit.status.replace("_", " ")}
+                        </span>
+                        {visit.visitType && (
+                          <span className="text-xs text-slate-500">{visit.visitType}</span>
+                        )}
+                      </div>
+                      <p className="text-base font-bold text-slate-900">
+                        {visit.client.firstName} {visit.client.lastName}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                        {visit.client.postcode && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin size={12} /> {visit.client.postcode}
+                          </span>
+                        )}
+                        {visit.client.keySafeHint && (
+                          <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                            <KeyRound size={12} /> Key safe: {visit.client.keySafeHint}
+                          </span>
+                        )}
+                        {visit.client.allergies && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-700">
+                            <ShieldAlert size={12} /> {visit.client.allergies}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {visit.client.phone && (
+                        <a
+                          href={`tel:${visit.client.phone}`}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Phone size={13} /> Call
+                        </a>
+                      )}
+                      <Link
+                        href={`/visits/${visit.id}`}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white hover:bg-[#146C43]"
+                      >
+                        Open visit <ArrowUpRight size={13} />
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Main Two-Column Operational Grid */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Left Column: Needs Attention + People + Weekly Chart */}
+        <div className="space-y-6 lg:col-span-7">
+          {/* Needs Attention Action Queue */}
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-lg font-bold text-slate-900">Needs attention</h2>
+                <span className="rounded-full bg-[#FDE7DC] px-2.5 py-0.5 text-xs font-bold text-[#B91C1C]">
+                  {attentionItems.length} open
+                </span>
               </div>
               <Link
-                href="/staff"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:text-teal-900"
+                href="/monitoring"
+                className="text-xs font-semibold text-[#1B8754] hover:underline"
               >
-                View <ArrowUpRight size={16} aria-hidden="true" />
+                Live monitor
               </Link>
             </div>
-          </section>
-        )}
 
-        {canViewClients && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-semibold text-slate-900">Clients</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Manage client profiles and care needs.
-                </p>
+            {attentionItems.length === 0 ? (
+              <div className="mt-5 flex items-center gap-3 rounded-2xl bg-[#DCF6E8]/60 p-4 text-sm text-[#065F46]">
+                <CheckCircle2 size={20} className="shrink-0 text-[#1B8754]" />
+                <span>Everything is on track — no urgent escalations or missed visits right now.</span>
               </div>
-              <Link
-                href="/clients"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:text-teal-900"
-              >
-                View <ArrowUpRight size={16} aria-hidden="true" />
-              </Link>
-            </div>
+            ) : (
+              <div className="mt-4 divide-y divide-slate-100">
+                {attentionItems.slice(0, 5).map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-0"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={`grid size-10 shrink-0 place-items-center rounded-full text-xs font-bold ${item.badgeBg}`}
+                      >
+                        {item.initials}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {item.title}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">{item.subtitle}</p>
+                      </div>
+                    </div>
+                    <Link
+                      href={item.href}
+                      className="inline-flex h-8 shrink-0 items-center rounded-full border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 transition hover:border-emerald-400 hover:bg-[#DCF6E8]/50 hover:text-[#146C43]"
+                    >
+                      {item.ctaLabel}
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
-        )}
 
-        {canViewVisits && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-semibold text-slate-900">Care visits</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Schedule and track client visits.
-                </p>
-              </div>
-              <Link
-                href="/visits"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:text-teal-900"
-              >
-                View <ArrowUpRight size={16} aria-hidden="true" />
-              </Link>
-            </div>
-          </section>
-        )}
+          {/* 7-Day Activity Bar Chart */}
+          <WeeklyDeliveryChart points={dailyChartPoints} />
 
-        {canViewShifts && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-semibold text-slate-900">Shifts</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Fixed location and overnight shifts.
-                </p>
+          {/* People Supported Preview */}
+          {!isCareWorker && recentClients.length > 0 && (
+            <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-bold text-slate-900">People</h2>
+                <Link
+                  href="/clients"
+                  className="text-xs font-semibold text-[#1B8754] hover:underline"
+                >
+                  View all {activeClients}
+                </Link>
               </div>
-              <Link
-                href="/shifts"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:text-teal-900"
-              >
-                View <ArrowUpRight size={16} aria-hidden="true" />
-              </Link>
-            </div>
-          </section>
-        )}
+              <div className="mt-4 divide-y divide-slate-100">
+                {recentClients.map((client) => {
+                  const hasOverdueReview = client.carePlans.length > 0;
+                  return (
+                    <Link
+                      key={client.id}
+                      href={`/clients/${client.id}`}
+                      className="flex items-center justify-between gap-3 py-3 transition hover:bg-slate-50/70 first:pt-1 last:pb-0"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className={`grid size-9 shrink-0 place-items-center rounded-full text-xs font-bold ${getAvatarTone(client.id)}`}
+                        >
+                          {getInitials(client.firstName, client.lastName)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-slate-900">
+                            {client.preferredName || client.firstName} {client.lastName}
+                          </p>
+                          <p className="truncate text-xs text-slate-500">
+                            {[client.addressLine1, client.city, client.postcode]
+                              .filter(Boolean)
+                              .join(", ") || "Address not set"}
+                          </p>
+                        </div>
+                      </div>
+                      {hasOverdueReview ? (
+                        <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                          Review overdue
+                        </span>
+                      ) : (
+                        <span className="shrink-0 text-xs text-slate-400">
+                          Updated{" "}
+                          {client.updatedAt.toLocaleDateString("en-GB", {
+                            day: "numeric",
+                            month: "short",
+                          })}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
 
-        {canViewRota && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        {/* Right Column: Today Multi-Segment Progress + Status Donut + Quick Shortcuts */}
+        <div className="space-y-6 lg:col-span-5">
+          {/* Today Progress Card */}
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs">
             <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-semibold text-slate-900">Rota</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Full schedule calendar view.
-                </p>
-              </div>
+              <h2 className="text-lg font-bold text-slate-900">Today</h2>
               <Link
                 href="/rota"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:text-teal-900"
+                className="text-xs font-semibold text-[#1B8754] hover:underline"
               >
-                View <ArrowUpRight size={16} aria-hidden="true" />
+                Open roster
               </Link>
             </div>
-          </section>
-        )}
 
-        {canViewNotifications && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-center justify-between">
+            <div className="mt-5 space-y-6">
+              {/* Visits progress */}
               <div>
-                <h2 className="font-semibold text-slate-900">Notifications</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Stay updated with changes.
-                </p>
+                <div className="flex items-baseline justify-between">
+                  <p className="text-sm text-slate-600">
+                    <span className="text-2xl font-bold text-slate-900">{visitsTotalToday}</span>{" "}
+                    visits
+                  </p>
+                  <span className="text-xs font-medium text-slate-500">
+                    {visitsCompletedToday} completed
+                  </span>
+                </div>
+                <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  {visitsCompletedToday > 0 && (
+                    <div style={{ width: `${vCompPct}%` }} className="bg-[#1B8754]" />
+                  )}
+                  {visitsInProgressToday > 0 && (
+                    <div style={{ width: `${vProgPct}%` }} className="bg-[#F59E0B]" />
+                  )}
+                  {visitsMissedToday > 0 && (
+                    <div style={{ width: `${vMissPct}%` }} className="bg-[#E11D48]" />
+                  )}
+                  {visitsScheduledToday > 0 && (
+                    <div style={{ width: `${vSchedPct}%` }} className="bg-[#7DD3FC]" />
+                  )}
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-full bg-[#1B8754]" /> Completed {visitsCompletedToday}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-full bg-[#F59E0B]" /> In progress {visitsInProgressToday}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-full bg-[#E11D48]" /> Missed {visitsMissedToday}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-full bg-[#7DD3FC]" /> Still to come {visitsScheduledToday}
+                  </span>
+                </div>
               </div>
-              <Link
-                href="/notifications"
-                className="inline-flex items-center gap-1 text-sm font-semibold text-teal-700 hover:text-teal-900"
-              >
-                View <ArrowUpRight size={16} aria-hidden="true" />
-              </Link>
+
+              {/* Medications / eMAR progress */}
+              {!isCareWorker && (
+                <div>
+                  <div className="flex items-baseline justify-between">
+                    <p className="text-sm text-slate-600">
+                      <span className="text-2xl font-bold text-slate-900">
+                        {activeMedicationsCount}
+                      </span>{" "}
+                      medications active
+                    </p>
+                    <Link
+                      href="/medications"
+                      className="text-xs font-medium text-[#1B8754] hover:underline"
+                    >
+                      {todaysMarRecords.length} logged
+                    </Link>
+                  </div>
+                  <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    {marGiven > 0 && (
+                      <div style={{ width: `${mGivenPct}%` }} className="bg-[#10B981]" />
+                    )}
+                    {marPending > 0 && (
+                      <div style={{ width: `${mPendPct}%` }} className="bg-[#C4B5FD]" />
+                    )}
+                    {marMissedOrRefused > 0 && (
+                      <div style={{ width: `${mMissPct}%` }} className="bg-[#F43F5E]" />
+                    )}
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="size-2 rounded-full bg-[#10B981]" /> Given {marGiven}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="size-2 rounded-full bg-[#C4B5FD]" /> Pending {marPending}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="size-2 rounded-full bg-[#F43F5E]" /> Refused/Omitted {marMissedOrRefused}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Staff on duty */}
+              <div className="border-t border-slate-100 pt-4">
+                <div className="flex items-baseline justify-between">
+                  <p className="text-sm text-slate-600">
+                    <span className="text-2xl font-bold text-slate-900">
+                      {staffOnDutyIds.size}
+                    </span>{" "}
+                    staff on duty
+                  </p>
+                  <span className="text-xs text-slate-500">
+                    {staffOnLeaveToday > 0 ? `${staffOnLeaveToday} on leave` : "Full roster"}
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-600">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-full bg-amber-300" /> Morning {morningStaff.size}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-full bg-[#1B8754]" /> Afternoon {afternoonStaff.size}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-full bg-indigo-900" /> Evening {eveningStaff.size}
+                  </span>
+                </div>
+              </div>
+
+              {/* Care Logs */}
+              {!isCareWorker && (
+                <div className="flex items-baseline justify-between border-t border-slate-100 pt-4">
+                  <p className="text-sm text-slate-600">
+                    <span className="text-2xl font-bold text-slate-900">
+                      {todaysCareNotesCount}
+                    </span>{" "}
+                    care logs
+                  </p>
+                  <span className="text-xs text-slate-500">
+                    {todaysCareNotesCount > 0 ? "Recorded today" : "None written yet"}
+                  </span>
+                </div>
+              )}
             </div>
           </section>
-        )}
+
+          {/* Visit Mix Donut Chart */}
+          <StatusDonutChart
+            completed={visitsCompletedToday}
+            inProgress={visitsInProgressToday}
+            scheduled={visitsScheduledToday}
+            missed={visitsMissedToday}
+          />
+
+          {/* Colourful Quick Access Tiles */}
+          <section className="grid grid-cols-2 gap-3">
+            <Link
+              href="/medications"
+              className="flex items-center gap-2.5 rounded-2xl border border-emerald-200/80 bg-[#DCF6E8]/60 p-3.5 text-xs font-semibold text-[#065F46] transition hover:bg-[#DCF6E8]"
+            >
+              <Pill size={16} aria-hidden="true" />
+              eMAR &amp; Meds
+            </Link>
+            <Link
+              href="/care-plans"
+              className="flex items-center gap-2.5 rounded-2xl border border-sky-200/80 bg-[#DCF0FE]/60 p-3.5 text-xs font-semibold text-[#0C4A6E] transition hover:bg-[#DCF0FE]"
+            >
+              <ClipboardList size={16} aria-hidden="true" />
+              Care plans
+            </Link>
+            {isManagerial && (
+              <Link
+                href="/reports"
+                className="flex items-center gap-2.5 rounded-2xl border border-violet-200/80 bg-[#ECE6FE]/60 p-3.5 text-xs font-semibold text-[#4C1D95] transition hover:bg-[#ECE6FE]"
+              >
+                <AlertTriangle size={16} aria-hidden="true" />
+                CQC &amp; Payroll
+              </Link>
+            )}
+            <Link
+              href="/staff"
+              className="flex items-center gap-2.5 rounded-2xl border border-amber-200/80 bg-[#FEF3C7]/70 p-3.5 text-xs font-semibold text-amber-900 transition hover:bg-[#FEF3C7]"
+            >
+              <Palmtree size={16} aria-hidden="true" />
+              Staff &amp; leave
+            </Link>
+          </section>
+        </div>
       </div>
     </div>
   );

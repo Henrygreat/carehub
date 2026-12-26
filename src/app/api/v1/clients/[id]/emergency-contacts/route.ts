@@ -28,8 +28,46 @@ export async function GET(
       return NextResponse.json({ error: "Client not found." }, { status: 404 });
     }
 
+    // For care workers, verify assigned visit & redact email field
+    if (context.membership.role === "CARE_WORKER") {
+      const staffProfile = await db.staffProfile.findFirst({
+        where: {
+          membershipUserId: context.userId,
+          organisationId: context.organisation.id,
+        },
+        select: { id: true },
+      });
+      const hasAccess = staffProfile
+        ? await db.careVisit.findFirst({
+            where: {
+              clientId: id,
+              staffProfileId: staffProfile.id,
+              organisationId: context.organisation.id,
+            },
+            select: { id: true },
+          })
+        : null;
+
+      if (!hasAccess) {
+        return NextResponse.json(
+          { error: "You are not assigned to this client." },
+          { status: 403 },
+        );
+      }
+    }
+
     const contacts = await db.emergencyContact.findMany({
       where: { clientId: id },
+      select: {
+        id: true,
+        name: true,
+        relationship: true,
+        phone: true,
+        ...(context.membership.role !== "CARE_WORKER" ? { email: true } : {}),
+        isPrimary: true,
+        createdAt: true,
+        updatedAt: true,
+      },
       orderBy: [{ isPrimary: "desc" }, { name: "asc" }],
     });
 

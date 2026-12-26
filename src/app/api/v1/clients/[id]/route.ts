@@ -85,7 +85,7 @@ export async function GET(
       return NextResponse.json({ error: "Client not found." }, { status: 404 });
     }
 
-    // For care workers, check if they have any assigned visits to this client
+    // For care workers, strictly verify they have an assigned visit to this client (fail closed if no StaffProfile)
     if (context.membership.role === "CARE_WORKER") {
       const staffProfile = await db.staffProfile.findFirst({
         where: {
@@ -95,22 +95,27 @@ export async function GET(
         select: { id: true },
       });
 
-      if (staffProfile) {
-        const hasAccess = await db.careVisit.findFirst({
-          where: {
-            clientId: id,
-            staffProfileId: staffProfile.id,
-            organisationId: context.organisation.id,
-          },
-          select: { id: true },
-        });
+      if (!staffProfile) {
+        return NextResponse.json(
+          { error: "You are not assigned to this client." },
+          { status: 403 },
+        );
+      }
 
-        if (!hasAccess) {
-          return NextResponse.json(
-            { error: "You are not assigned to this client." },
-            { status: 403 },
-          );
-        }
+      const hasAccess = await db.careVisit.findFirst({
+        where: {
+          clientId: id,
+          staffProfileId: staffProfile.id,
+          organisationId: context.organisation.id,
+        },
+        select: { id: true },
+      });
+
+      if (!hasAccess) {
+        return NextResponse.json(
+          { error: "You are not assigned to this client." },
+          { status: 403 },
+        );
       }
     }
 

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { createSecretToken, hashSecretToken } from "@/lib/tokens";
 import { generateSlug } from "@/lib/slug";
 import { sendOrganisationInvitationEmail } from "@/lib/email";
+import { requireAppUrl } from "@/lib/environment";
 import { createPlatformAuditLog, type PlatformAdminContext } from "@/lib/platform-admin";
 
 const INVITATION_EXPIRY_DAYS = 7;
@@ -161,7 +162,7 @@ export async function provisionOrganisationFromApplication(
   // Send invitation email
   let emailSent = false;
   try {
-    const baseUrl = process.env.NEXTAUTH_URL ?? process.env.VERCEL_URL ?? "http://localhost:3000";
+    const baseUrl = requireAppUrl(process.env.APP_URL);
     const acceptUrl = `${baseUrl}/organisation-invite/${token}`;
 
     await sendOrganisationInvitationEmail({
@@ -301,7 +302,7 @@ export async function provisionOrganisationDirect(
   // Send invitation email
   let emailSent = false;
   try {
-    const baseUrl = process.env.NEXTAUTH_URL ?? process.env.VERCEL_URL ?? "http://localhost:3000";
+    const baseUrl = requireAppUrl(process.env.APP_URL);
     const acceptUrl = `${baseUrl}/organisation-invite/${token}`;
 
     await sendOrganisationInvitationEmail({

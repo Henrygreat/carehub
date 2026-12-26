@@ -23,16 +23,38 @@ export async function GET(
         id: carePlanId,
         organisationId: context.organisation.id,
       },
-      select: { id: true, isConfidential: true, clientId: true },
+      select: { id: true, isConfidential: true, status: true, clientId: true },
     });
 
     if (!carePlan) {
       return NextResponse.json({ error: "Care plan not found." }, { status: 404 });
     }
 
-    // Care workers cannot access confidential plans
-    if (context.membership.role === "CARE_WORKER" && carePlan.isConfidential) {
-      return NextResponse.json({ error: "This care plan is confidential." }, { status: 403 });
+    // Care workers can only view ACTIVE, non-confidential care plans for assigned clients
+    if (context.membership.role === "CARE_WORKER") {
+      if (carePlan.isConfidential || carePlan.status !== "ACTIVE") {
+        return NextResponse.json({ error: "Access denied to this care plan." }, { status: 403 });
+      }
+      const staffProfile = await db.staffProfile.findFirst({
+        where: {
+          membershipUserId: context.userId,
+          organisationId: context.organisation.id,
+        },
+        select: { id: true },
+      });
+      const assigned = staffProfile
+        ? await db.careVisit.findFirst({
+            where: {
+              organisationId: context.organisation.id,
+              clientId: carePlan.clientId,
+              staffProfileId: staffProfile.id,
+            },
+            select: { id: true },
+          })
+        : null;
+      if (!assigned) {
+        return NextResponse.json({ error: "Access denied to this care plan." }, { status: 403 });
+      }
     }
 
     const tasks = await db.carePlanTask.findMany({

@@ -4,7 +4,7 @@ import { hasValidOrigin, jsonError, privateJson, validationError } from "@/lib/a
 import { assertPermission } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { resolveTenantContext } from "@/lib/tenant";
-import { rotaQuerySchema, visitRescheduleSchema } from "@/lib/validation";
+import { visitRescheduleSchema } from "@/lib/validation";
 import { checkSchedulingConflicts, parseTimeString } from "@/lib/scheduling";
 import { notifyAssignmentChanged, notifyNewAssignment } from "@/lib/notifications";
 
@@ -28,6 +28,11 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Invalid date format." }, { status: 400 });
     }
 
+    const rangeDays = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
+    if (rangeDays < 0 || rangeDays > 62) {
+      return NextResponse.json({ error: "Date range must be between 1 and 62 days." }, { status: 400 });
+    }
+
     const staffProfileId = searchParams.get("staffProfileId");
     const clientId = searchParams.get("clientId");
     const status = searchParams.get("status");
@@ -39,6 +44,8 @@ export async function GET(request: Request) {
       scheduledDate: { gte: startDate, lte: endDate },
     };
 
+    let careWorkerStaffProfileId: string | null = null;
+
     // Care workers can only see their own visits
     if (context.membership.role === "CARE_WORKER") {
       const staffProfile = await db.staffProfile.findFirst({
@@ -49,6 +56,7 @@ export async function GET(request: Request) {
         select: { id: true },
       });
       if (staffProfile) {
+        careWorkerStaffProfileId = staffProfile.id;
         where.staffProfileId = staffProfile.id;
       } else {
         return privateJson({ data: { visits: [], shifts: [], absences: [] } });
@@ -149,15 +157,8 @@ export async function GET(request: Request) {
     };
 
     if (context.membership.role === "CARE_WORKER") {
-      const staffProfile = await db.staffProfile.findFirst({
-        where: {
-          membershipUserId: context.userId,
-          organisationId: context.organisation.id,
-        },
-        select: { id: true },
-      });
-      if (staffProfile) {
-        absenceWhere.staffProfileId = staffProfile.id;
+      if (careWorkerStaffProfileId) {
+        absenceWhere.staffProfileId = careWorkerStaffProfileId;
       }
     } else if (staffProfileId) {
       absenceWhere.staffProfileId = staffProfileId;
@@ -249,6 +250,21 @@ export async function PUT(request: Request) {
     const newStartTime = parseTimeString(scheduledStart);
     const newEndTime = parseTimeString(scheduledEnd);
 
+    // Verify target staffProfileId belongs to caller's organisation before running conflict checks (prevents cross-tenant IDOR)
+    if (staffProfileId) {
+      const targetStaff = await db.staffProfile.findFirst({
+        where: { id: staffProfileId, organisationId: context.organisation.id },
+        select: { id: true },
+      });
+      if (!targetStaff) {
+        return NextResponse.json({ error: "Staff member not found." }, { status: 404 });
+      }
+    }
+
+    if (overrideConflicts) {
+      assertPermission(context.membership, "scheduling:override");
+    }
+
     // Check for conflicts if assigning to staff
     const assignedStaffId = staffProfileId ?? visit.staffProfileId;
     let conflicts: Awaited<ReturnType<typeof checkSchedulingConflicts>> = [];
@@ -330,9 +346,9 @@ export async function PUT(request: Request) {
 
     // If staff changed
     if (staffProfileId && staffProfileId !== visit.staffProfileId) {
-      // Notify new staff
-      const newStaff = await db.staffProfile.findUnique({
-        where: { id: staffProfileId },
+      // Notify new staff (tenant-scoped)
+      const newStaff = await db.staffProfile.findFirst({
+        where: { id: staffProfileId, organisationId: context.organisation.id },
         select: { membershipUserId: true },
       });
       if (newStaff?.membershipUserId) {

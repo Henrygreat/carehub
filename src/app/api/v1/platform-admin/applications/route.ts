@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import type { ApplicationStatus } from "@prisma/client";
 import { jsonError, privateJson } from "@/lib/api";
 import { db } from "@/lib/db";
