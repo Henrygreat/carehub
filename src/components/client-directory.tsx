@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight, Phone, Search, UserPlus } from "lucide-react";
+import { ChevronRight, Phone, Search, Upload, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ClientImportModal } from "@/components/client-import-modal";
 import { ResponsiveSelect } from "@/components/ui/dropdown-menu";
 
 type Client = {
@@ -40,6 +41,8 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
   const [result, setResult] = useState<ClientResponse>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [importOpen, setImportOpen] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,7 +76,7 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
       active = false;
       controller.abort();
     };
-  }, [page, search, status]);
+  }, [page, search, status, refreshTick]);
 
   return (
     <div className="space-y-6">
@@ -90,12 +93,21 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
           </p>
         </div>
         {canCreate && (
-          <Link
-            href="/clients/new"
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
-          >
-            <UserPlus size={15} aria-hidden="true" /> Register client
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-[#237E78] hover:text-[#237E78]"
+            >
+              <Upload size={15} aria-hidden="true" /> Import CSV
+            </button>
+            <Link
+              href="/clients/new"
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#1B8754] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#146C43]"
+            >
+              <UserPlus size={15} aria-hidden="true" /> Register client
+            </Link>
+          </div>
         )}
       </div>
 
@@ -155,12 +167,22 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
                 : "Register your first client to get started."}
             </p>
             {canCreate && !search && !status && (
-              <Link
-                href="/clients/new"
-                className="mt-4 inline-flex text-sm font-semibold text-teal-700"
-              >
-                Register a client
-              </Link>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-4">
+                <Link
+                  href="/clients/new"
+                  className="inline-flex text-sm font-semibold text-teal-700 hover:underline"
+                >
+                  Register a client
+                </Link>
+                <span className="text-slate-300">·</span>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#1B8754] hover:underline"
+                >
+                  <Upload size={14} /> Import from CSV
+                </button>
+              </div>
             )}
           </div>
         ) : (
@@ -317,6 +339,18 @@ export function ClientDirectory({ canCreate }: { canCreate: boolean }) {
           </>
         )}
       </section>
+
+      {canCreate && (
+        <ClientImportModal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          onImported={() => {
+            setLoading(true);
+            setPage(1);
+            setRefreshTick((t) => t + 1);
+          }}
+        />
+      )}
     </div>
   );
 }

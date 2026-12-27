@@ -51,6 +51,13 @@ import { POST as recordMar } from "@/app/api/v1/medications/administrations/rout
 import { POST as markMissed } from "@/app/api/v1/visits/[id]/miss/route";
 import { GET as exportReport } from "@/app/api/v1/reports/export/route";
 import { POST as createPlatformStaff } from "@/app/api/v1/platform-admin/staff/route";
+import { POST as importClients } from "@/app/api/v1/clients/import/route";
+import {
+  autoMapHeaders,
+  buildMappedClientRows,
+  normalizeImportDate,
+  parseTabularText,
+} from "@/lib/client-import";
 
 const ORG_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -230,5 +237,39 @@ describe("CareHub v2 Security & Clinical Safety", () => {
       })
     );
     expect(invalidRes.status).toBe(400);
+  });
+
+  it("parses UK CSV client rows, maps headers, normalises UK dates, and enforces clients:create RBAC", async () => {
+    const csv = [
+      "Full Name,DOB,Post Code,Allergies,Next of Kin,NOK Phone",
+      '"Margaret Evans",14/05/1942,ls6 3aa,"Penicillin; Latex",David Evans,07700 900222',
+    ].join("\n");
+
+    const parsed = parseTabularText(csv);
+    expect(parsed.headers).toHaveLength(6);
+    const mapping = autoMapHeaders(parsed.headers);
+    const mapped = buildMappedClientRows(parsed.rows, mapping);
+    expect(mapped[0].errors).toEqual([]);
+    expect(mapped[0].data?.firstName).toBe("Margaret");
+    expect(mapped[0].data?.lastName).toBe("Evans");
+    expect(mapped[0].data?.dateOfBirth).toBe("1942-05-14");
+    expect(mapped[0].data?.postcode).toBe("LS6 3AA");
+    expect(mapped[0].data?.allergies).toEqual(["Penicillin", "Latex"]);
+    expect(mapped[0].data?.emergencyContact?.name).toBe("David Evans");
+    expect(normalizeImportDate("31/02/1950")).toBeUndefined();
+
+    // CARE_WORKER must be rejected on bulk client import
+    mocks.resolveTenantContext.mockResolvedValueOnce({
+      userId: USER_ID,
+      organisation: { id: ORG_A, name: "Org A" },
+      membership: { id: MEMBERSHIP_ID, role: "CARE_WORKER", organisationId: ORG_A },
+    });
+    const forbidden = await importClients(
+      makeReq("/api/v1/clients/import", "POST", {
+        duplicateMode: "skip",
+        rows: [mapped[0].data],
+      })
+    );
+    expect(forbidden.status).toBe(403);
   });
 });
