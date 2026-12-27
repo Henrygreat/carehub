@@ -23,20 +23,19 @@ export async function POST(
     if (!parsed.success) return validationError(parsed.error.flatten());
 
     const actualEnd = parsed.data.actualEnd ?? new Date();
-    const notes = parsed.data.notes;
+    const notes = parsed.data.notes?.trim() || undefined;
+    const gpsCaptured =
+      parsed.data.latitude !== undefined && parsed.data.longitude !== undefined;
 
-    // Look up staff profile for care workers
-    let staffProfileId: string | null = null;
-    if (context.membership.role === "CARE_WORKER") {
-      const staffProfile = await db.staffProfile.findFirst({
-        where: {
-          membershipUserId: context.userId,
-          organisationId: context.organisation.id,
-        },
-        select: { id: true },
-      });
-      staffProfileId = staffProfile?.id ?? null;
-    }
+    // Look up linked staff profile for the current user (any role)
+    const staffProfile = await db.staffProfile.findFirst({
+      where: {
+        membershipUserId: context.userId,
+        organisationId: context.organisation.id,
+      },
+      select: { id: true },
+    });
+    const staffProfileId = staffProfile?.id ?? null;
 
     const updatedShift = await db.$transaction(async (transaction) => {
       const shift = await transaction.shift.findUnique({
@@ -111,7 +110,16 @@ export async function POST(
           action: "shift.completed",
           entityType: "Shift",
           entityId: id,
-          metadata: { locationName: shift.locationName, actualEnd: actualEnd.toISOString() },
+          metadata: {
+            locationName: shift.locationName,
+            actualEnd: actualEnd.toISOString(),
+            staffProfileId,
+            hasHandoverNote: Boolean(notes),
+            gpsCaptured,
+            ...(gpsCaptured
+              ? { latitude: parsed.data.latitude, longitude: parsed.data.longitude }
+              : {}),
+          },
         },
       });
 

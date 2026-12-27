@@ -29,6 +29,7 @@ import {
   WeeklyDeliveryChart,
   type DailyBarPoint,
 } from "@/components/dashboard-charts";
+import { CarerStaffHub, type CarerUpcomingItem } from "@/components/carer-staff-hub";
 
 export const dynamic = "force-dynamic";
 
@@ -88,18 +89,301 @@ export default async function DashboardPage() {
   const sevenDaysAgo = new Date(today);
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
 
-  // Fail closed for CARE_WORKER without a linked StaffProfile
-  let staffProfileId: string | undefined;
+  // Dedicated Mobile-First Carer / Staff Hub for CARE_WORKER accounts
   if (isCareWorker) {
+    const orgId = context.organisation.id;
+    const weekStart = new Date(today);
+    const dayOfWeek = weekStart.getDay(); // 0 = Sun
+    const diffToMon = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+    weekStart.setDate(weekStart.getDate() + diffToMon);
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekEnd.getDate() + 7);
+    const upcomingEnd = new Date(tomorrow);
+    upcomingEnd.setDate(upcomingEnd.getDate() + 7);
+
     const staffProfile = await db.staffProfile.findFirst({
       where: {
         membershipUserId: context.userId,
-        organisationId: context.organisation.id,
+        organisationId: orgId,
       },
-      select: { id: true },
+      select: {
+        id: true,
+        jobTitle: true,
+        contractedWeeklyHours: true,
+      },
     });
-    staffProfileId = staffProfile?.id;
+
+    const linkedId = staffProfile?.id ?? null;
+
+    const [
+      unreadNotifs,
+      pendingAbsences,
+      todaysShiftAssignments,
+      todaysCarerVisits,
+      upcomingCarerVisits,
+      upcomingShiftAssignments,
+      weekVisits,
+      weekShifts,
+    ] = await Promise.all([
+      canViewNotifications
+        ? db.notification.count({
+            where: { recipientId: context.membership.id, isRead: false },
+          })
+        : Promise.resolve(0),
+      linkedId
+        ? db.staffAbsence.count({
+            where: {
+              organisationId: orgId,
+              staffProfileId: linkedId,
+              status: "PENDING",
+            },
+          })
+        : Promise.resolve(0),
+      linkedId
+        ? db.shiftAssignment.findMany({
+            where: {
+              staffProfileId: linkedId,
+              shift: {
+                organisationId: orgId,
+                scheduledDate: { gte: today, lt: tomorrow },
+                status: { not: "CANCELLED" },
+              },
+            },
+            select: {
+              id: true,
+              status: true,
+              actualStart: true,
+              actualEnd: true,
+              notes: true,
+              shift: {
+                select: {
+                  id: true,
+                  shiftReference: true,
+                  locationName: true,
+                  locationAddress: true,
+                  scheduledDate: true,
+                  scheduledStart: true,
+                  scheduledEnd: true,
+                  isOvernight: true,
+                  status: true,
+                },
+              },
+            },
+            orderBy: { shift: { scheduledStart: "asc" } },
+          })
+        : Promise.resolve([]),
+      linkedId
+        ? db.careVisit.findMany({
+            where: {
+              organisationId: orgId,
+              staffProfileId: linkedId,
+              scheduledDate: { gte: today, lt: tomorrow },
+              status: { not: "CANCELLED" },
+            },
+            select: {
+              id: true,
+              scheduledDate: true,
+              scheduledStart: true,
+              scheduledEnd: true,
+              visitType: true,
+              status: true,
+              actualStart: true,
+              actualEnd: true,
+              client: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  preferredName: true,
+                  addressLine1: true,
+                  city: true,
+                  postcode: true,
+                  keySafeHint: true,
+                  allergies: true,
+                  dnacprStatus: true,
+                },
+              },
+            },
+            orderBy: { scheduledStart: "asc" },
+          })
+        : Promise.resolve([]),
+      linkedId
+        ? db.careVisit.findMany({
+            where: {
+              organisationId: orgId,
+              staffProfileId: linkedId,
+              scheduledDate: { gte: tomorrow, lt: upcomingEnd },
+              status: { not: "CANCELLED" },
+            },
+            select: {
+              id: true,
+              scheduledDate: true,
+              scheduledStart: true,
+              scheduledEnd: true,
+              visitType: true,
+              status: true,
+              client: { select: { firstName: true, lastName: true, postcode: true } },
+            },
+            orderBy: [{ scheduledDate: "asc" }, { scheduledStart: "asc" }],
+            take: 12,
+          })
+        : Promise.resolve([]),
+      linkedId
+        ? db.shiftAssignment.findMany({
+            where: {
+              staffProfileId: linkedId,
+              shift: {
+                organisationId: orgId,
+                scheduledDate: { gte: tomorrow, lt: upcomingEnd },
+                status: { not: "CANCELLED" },
+              },
+            },
+            select: {
+              id: true,
+              status: true,
+              shift: {
+                select: {
+                  id: true,
+                  locationName: true,
+                  scheduledDate: true,
+                  scheduledStart: true,
+                  scheduledEnd: true,
+                },
+              },
+            },
+            orderBy: [{ shift: { scheduledDate: "asc" } }, { shift: { scheduledStart: "asc" } }],
+            take: 10,
+          })
+        : Promise.resolve([]),
+      linkedId
+        ? db.careVisit.findMany({
+            where: {
+              organisationId: orgId,
+              staffProfileId: linkedId,
+              scheduledDate: { gte: weekStart, lt: weekEnd },
+              status: { in: ["COMPLETED", "IN_PROGRESS", "SCHEDULED"] },
+            },
+            select: {
+              status: true,
+              scheduledStart: true,
+              scheduledEnd: true,
+              actualStart: true,
+              actualEnd: true,
+            },
+          })
+        : Promise.resolve([]),
+      linkedId
+        ? db.shiftAssignment.findMany({
+            where: {
+              staffProfileId: linkedId,
+              shift: {
+                organisationId: orgId,
+                scheduledDate: { gte: weekStart, lt: weekEnd },
+                status: { not: "CANCELLED" },
+              },
+            },
+            select: {
+              actualStart: true,
+              actualEnd: true,
+              shift: { select: { scheduledStart: true, scheduledEnd: true } },
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const calcMinutes = (start: Date, end: Date) => {
+      const diff = (end.getTime() - start.getTime()) / 60000;
+      if (diff > 0) return diff;
+      // Overnight wrap
+      return diff + 24 * 60;
+    };
+
+    let workedMinutes = 0;
+    let completedVisitsThisWeek = 0;
+    for (const v of weekVisits) {
+      if (v.status === "COMPLETED") completedVisitsThisWeek += 1;
+      if (v.actualStart && v.actualEnd) {
+        workedMinutes += Math.max(0, (v.actualEnd.getTime() - v.actualStart.getTime()) / 60000);
+      } else if (v.status === "COMPLETED") {
+        workedMinutes += calcMinutes(v.scheduledStart, v.scheduledEnd);
+      }
+    }
+    for (const s of weekShifts) {
+      if (s.actualStart && s.actualEnd) {
+        workedMinutes += Math.max(0, (s.actualEnd.getTime() - s.actualStart.getTime()) / 60000);
+      }
+    }
+
+    const upcomingItems: CarerUpcomingItem[] = [
+      ...upcomingShiftAssignments.map((sa) => ({
+        id: sa.shift.id,
+        kind: "shift" as const,
+        title: sa.shift.locationName,
+        subtitle: "Fixed shift",
+        dateIso: sa.shift.scheduledDate.toISOString(),
+        startTime: formatTimeValue(sa.shift.scheduledStart),
+        endTime: formatTimeValue(sa.shift.scheduledEnd),
+        href: `/shifts/${sa.shift.id}`,
+        status: sa.status,
+      })),
+      ...upcomingCarerVisits.map((v) => ({
+        id: v.id,
+        kind: "visit" as const,
+        title: `${v.client.firstName} ${v.client.lastName}`,
+        subtitle: v.visitType || v.client.postcode || "Care visit",
+        dateIso: v.scheduledDate.toISOString(),
+        startTime: formatTimeValue(v.scheduledStart),
+        endTime: formatTimeValue(v.scheduledEnd),
+        href: `/visits/${v.id}`,
+        status: v.status,
+      })),
+    ].sort((a, b) => a.dateIso.localeCompare(b.dateIso) || a.startTime.localeCompare(b.startTime));
+
+    return (
+      <CarerStaffHub
+        userName={session?.user?.name ?? "Care Worker"}
+        orgName={context.organisation.brandName || context.organisation.name}
+        staffProfileId={linkedId}
+        jobTitle={staffProfile?.jobTitle ?? null}
+        contractedWeeklyHours={Number(staffProfile?.contractedWeeklyHours ?? 0)}
+        workedHoursThisWeek={Math.round((workedMinutes / 60) * 10) / 10}
+        completedVisitsThisWeek={completedVisitsThisWeek}
+        unreadNotifications={unreadNotifs}
+        pendingAbsencesCount={pendingAbsences}
+        todaysShifts={todaysShiftAssignments.map((sa) => ({
+          shiftId: sa.shift.id,
+          assignmentId: sa.id,
+          shiftReference: sa.shift.shiftReference,
+          locationName: sa.shift.locationName,
+          locationAddress: sa.shift.locationAddress,
+          scheduledDate: sa.shift.scheduledDate.toISOString(),
+          scheduledStart: formatTimeValue(sa.shift.scheduledStart),
+          scheduledEnd: formatTimeValue(sa.shift.scheduledEnd),
+          isOvernight: sa.shift.isOvernight,
+          shiftStatus: sa.shift.status,
+          assignmentStatus: sa.status,
+          actualStart: sa.actualStart ? sa.actualStart.toISOString() : null,
+          actualEnd: sa.actualEnd ? sa.actualEnd.toISOString() : null,
+          handoverNote: sa.notes,
+        }))}
+        todaysVisits={todaysCarerVisits.map((v) => ({
+          id: v.id,
+          scheduledDate: v.scheduledDate.toISOString(),
+          scheduledStart: formatTimeValue(v.scheduledStart),
+          scheduledEnd: formatTimeValue(v.scheduledEnd),
+          visitType: v.visitType,
+          status: v.status,
+          actualStart: v.actualStart ? v.actualStart.toISOString() : null,
+          actualEnd: v.actualEnd ? v.actualEnd.toISOString() : null,
+          client: v.client,
+        }))}
+        upcomingItems={upcomingItems}
+      />
+    );
   }
+
+  // Fail closed for CARE_WORKER without a linked StaffProfile
+  const staffProfileId: string | undefined = undefined;
 
   const scopedStaffId = isCareWorker ? (staffProfileId ?? "__unlinked_staff__") : undefined;
   const orgId = context.organisation.id;

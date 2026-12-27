@@ -15,18 +15,15 @@ export async function GET(
 
     const { id } = await params;
 
-    // Look up staff profile for care workers
-    let staffProfileId: string | null = null;
-    if (context.membership.role === "CARE_WORKER") {
-      const staffProfile = await db.staffProfile.findFirst({
-        where: {
-          membershipUserId: context.userId,
-          organisationId: context.organisation.id,
-        },
-        select: { id: true },
-      });
-      staffProfileId = staffProfile?.id ?? null;
-    }
+    // Look up linked staff profile for the current user (any role)
+    const staffProfile = await db.staffProfile.findFirst({
+      where: {
+        membershipUserId: context.userId,
+        organisationId: context.organisation.id,
+      },
+      select: { id: true },
+    });
+    const staffProfileId = staffProfile?.id ?? null;
 
     const shift = await db.shift.findUnique({
       where: {
@@ -100,7 +97,7 @@ export async function GET(
       return NextResponse.json({ error: "You are not assigned to this shift." }, { status: 403 });
     }
 
-    return privateJson({ data: shift });
+    return privateJson({ data: shift, currentStaffProfileId: staffProfileId });
   } catch (error) {
     return jsonError(error);
   }

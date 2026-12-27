@@ -110,15 +110,33 @@ function formatDateTime(isoString: string): string {
 
 export function ShiftDetail({ id }: { id: string }) {
   const [shift, setShift] = useState<ShiftData>();
+  const [currentStaffProfileId, setCurrentStaffProfileId] = useState<string | null>(null);
   const [role, setRole] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showCompleteModal, setShowCompleteModal] = useState(false);
+  const [handoverNote, setHandoverNote] = useState("");
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [availableStaff, setAvailableStaff] = useState<AvailableStaff[]>([]);
   const [selectedStaff, setSelectedStaff] = useState("");
+
+  async function captureOptionalGps(): Promise<{ latitude?: number; longitude?: number }> {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return {};
+    return new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            latitude: Number(pos.coords.latitude.toFixed(6)),
+            longitude: Number(pos.coords.longitude.toFixed(6)),
+          }),
+        () => resolve({}),
+        { enableHighAccuracy: false, timeout: 3000, maximumAge: 60000 },
+      );
+    });
+  }
 
   async function load() {
     setBusy(true);
@@ -135,6 +153,7 @@ export function ShiftDetail({ id }: { id: string }) {
       if (!meResponse.ok)
         throw new Error(meBody.error ?? "Unable to load your access details.");
       setShift(shiftBody.data);
+      setCurrentStaffProfileId(shiftBody.currentStaffProfileId ?? null);
       setRole((meBody.data as CurrentUser).role);
       setError("");
     } catch (reason) {
@@ -169,34 +188,41 @@ export function ShiftDetail({ id }: { id: string }) {
   async function startShift() {
     setActionBusy(true);
     try {
+      const gps = await captureOptionalGps();
       const response = await fetch(`/api/v1/shifts/${id}/start`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(gps),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Unable to start shift.");
+      if (!response.ok) throw new Error(body.error ?? "Unable to clock in to shift.");
       await load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to start shift.");
+      setError(reason instanceof Error ? reason.message : "Unable to clock in to shift.");
     } finally {
       setActionBusy(false);
     }
   }
 
-  async function completeShift() {
+  async function completeShift(notes?: string) {
     setActionBusy(true);
     try {
+      const gps = await captureOptionalGps();
       const response = await fetch(`/api/v1/shifts/${id}/complete`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          ...gps,
+          ...(notes?.trim() ? { notes: notes.trim() } : {}),
+        }),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Unable to complete shift.");
+      if (!response.ok) throw new Error(body.error ?? "Unable to clock out of shift.");
+      setShowCompleteModal(false);
+      setHandoverNote("");
       await load();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to complete shift.");
+      setError(reason instanceof Error ? reason.message : "Unable to clock out of shift.");
     } finally {
       setActionBusy(false);
     }
@@ -278,6 +304,18 @@ export function ShiftDetail({ id }: { id: string }) {
 
   const canManage = ["ORG_ADMIN", "MANAGER"].includes(role);
   const canRecordAttendance = role !== "PLATFORM_ADMIN";
+  const myAssignment = currentStaffProfileId
+    ? shift.assignments.find((a) => a.staffProfileId === currentStaffProfileId)
+    : undefined;
+  const canClockIn =
+    canRecordAttendance &&
+    shift.status !== "CANCELLED" &&
+    shift.status !== "COMPLETED" &&
+    (myAssignment ? myAssignment.status === "SCHEDULED" : shift.status === "SCHEDULED");
+  const canClockOut =
+    canRecordAttendance &&
+    shift.status !== "CANCELLED" &&
+    (myAssignment ? myAssignment.status === "IN_PROGRESS" : shift.status === "IN_PROGRESS");
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -359,23 +397,28 @@ export function ShiftDetail({ id }: { id: string }) {
 
         {/* Action Buttons */}
         <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-5">
-          {shift.status === "SCHEDULED" && canRecordAttendance && (
+          {canClockIn && (
             <button
               onClick={startShift}
               disabled={actionBusy}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
             >
-              <Play size={16} /> Start shift
+              <Play size={16} /> {myAssignment ? "Clock in to shift" : "Start shift"}
             </button>
           )}
-          {shift.status === "IN_PROGRESS" && canRecordAttendance && (
+          {canClockOut && (
             <button
-              onClick={completeShift}
+              onClick={() => setShowCompleteModal(true)}
               disabled={actionBusy}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
             >
-              <CheckCircle size={16} /> Complete shift
+              <CheckCircle size={16} /> {myAssignment ? "Clock out & complete" : "Complete shift"}
             </button>
+          )}
+          {myAssignment?.status === "COMPLETED" && (
+            <span className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-50 px-3.5 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200">
+              <CheckCircle size={15} /> You clocked out
+            </span>
           )}
           {["SCHEDULED", "IN_PROGRESS"].includes(shift.status) && canManage && (
             <button
@@ -449,6 +492,12 @@ export function ShiftDetail({ id }: { id: string }) {
                       </span>
                     )}
                   </div>
+                  {assignment.notes && (
+                    <p className="mt-1.5 text-xs text-slate-600">
+                      <span className="font-semibold text-slate-700">Handover:</span>{" "}
+                      {assignment.notes}
+                    </p>
+                  )}
                 </div>
                 {canManage && shift.status !== "CANCELLED" && shift.status !== "COMPLETED" && (
                   <button
@@ -575,6 +624,54 @@ export function ShiftDetail({ id }: { id: string }) {
                 className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
               >
                 Assign
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clock-Out / Handover Note Modal */}
+      {showCompleteModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="clock-out-shift-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+            <h3 id="clock-out-shift-title" className="text-lg font-semibold text-slate-900">
+              {myAssignment ? "Clock out of shift" : "Complete shift"}
+            </h3>
+            <p className="mt-1.5 text-sm text-slate-600">
+              Add an optional handover note for the next carer or office coordinator before clocking
+              out.
+            </p>
+            <textarea
+              rows={4}
+              value={handoverNote}
+              onChange={(e) => setHandoverNote(e.target.value)}
+              placeholder="e.g. All tasks completed, client settled well, key returned to key safe..."
+              className="mt-4 w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900 outline-none focus:border-emerald-600"
+            />
+            <div className="mt-4 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCompleteModal(false);
+                  setHandoverNote("");
+                }}
+                disabled={actionBusy}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => completeShift(handoverNote)}
+                disabled={actionBusy}
+                className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+              >
+                {actionBusy ? "Clocking out..." : "Confirm clock out"}
               </button>
             </div>
           </div>

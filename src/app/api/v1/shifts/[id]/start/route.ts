@@ -23,19 +23,18 @@ export async function POST(
     if (!parsed.success) return validationError(parsed.error.flatten());
 
     const actualStart = parsed.data.actualStart ?? new Date();
+    const gpsCaptured =
+      parsed.data.latitude !== undefined && parsed.data.longitude !== undefined;
 
-    // Look up staff profile for care workers
-    let staffProfileId: string | null = null;
-    if (context.membership.role === "CARE_WORKER") {
-      const staffProfile = await db.staffProfile.findFirst({
-        where: {
-          membershipUserId: context.userId,
-          organisationId: context.organisation.id,
-        },
-        select: { id: true },
-      });
-      staffProfileId = staffProfile?.id ?? null;
-    }
+    // Look up linked staff profile for the current user (any role)
+    const staffProfile = await db.staffProfile.findFirst({
+      where: {
+        membershipUserId: context.userId,
+        organisationId: context.organisation.id,
+      },
+      select: { id: true },
+    });
+    const staffProfileId = staffProfile?.id ?? null;
 
     const updatedShift = await db.$transaction(async (transaction) => {
       const shift = await transaction.shift.findUnique({
@@ -79,7 +78,10 @@ export async function POST(
       // Update the assignment for this staff member
       if (staffProfileId) {
         const assignment = shift.assignments.find((a) => a.staffProfileId === staffProfileId);
-        if (assignment && assignment.status === "SCHEDULED") {
+        if (assignment) {
+          if (assignment.status === "IN_PROGRESS" || assignment.status === "COMPLETED") {
+            throw new Error("ALREADY_STARTED");
+          }
           await transaction.shiftAssignment.update({
             where: { id: assignment.id },
             data: {
@@ -98,7 +100,15 @@ export async function POST(
           action: "shift.started",
           entityType: "Shift",
           entityId: id,
-          metadata: { locationName: shift.locationName, actualStart: actualStart.toISOString() },
+          metadata: {
+            locationName: shift.locationName,
+            actualStart: actualStart.toISOString(),
+            staffProfileId,
+            gpsCaptured,
+            ...(gpsCaptured
+              ? { latitude: parsed.data.latitude, longitude: parsed.data.longitude }
+              : {}),
+          },
         },
       });
 
@@ -132,6 +142,12 @@ export async function POST(
       }
       if (error.message === "CANCELLED_SHIFT") {
         return NextResponse.json({ error: "Cannot start a cancelled shift." }, { status: 400 });
+      }
+      if (error.message === "ALREADY_STARTED") {
+        return NextResponse.json(
+          { error: "You have already clocked in to this shift." },
+          { status: 400 },
+        );
       }
     }
     return jsonError(error);

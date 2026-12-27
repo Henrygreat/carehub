@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => {
       user: model(),
       organisation: model(),
       platformAuditLog: model(),
+      shift: model(),
+      shiftAssignment: model(),
       $transaction: vi.fn(),
     },
     resolveTenantContext: vi.fn(),
@@ -52,6 +54,7 @@ import { POST as markMissed } from "@/app/api/v1/visits/[id]/miss/route";
 import { GET as exportReport } from "@/app/api/v1/reports/export/route";
 import { POST as createPlatformStaff } from "@/app/api/v1/platform-admin/staff/route";
 import { POST as importClients } from "@/app/api/v1/clients/import/route";
+import { POST as startShiftRoute } from "@/app/api/v1/shifts/[id]/start/route";
 import {
   autoMapHeaders,
   buildMappedClientRows,
@@ -271,5 +274,53 @@ describe("CareHub v2 Security & Clinical Safety", () => {
       })
     );
     expect(forbidden.status).toBe(403);
+  });
+
+  it("allows a second assigned carer to clock into an already IN_PROGRESS multi-staff shift", async () => {
+    const SHIFT_ID = "77777777-7777-4777-8777-777777777777";
+    const CARER_1_ID = "88888888-8888-4888-8888-888888888881";
+    const CARER_2_ID = "88888888-8888-4888-8888-888888888882";
+
+    mocks.resolveTenantContext.mockResolvedValueOnce({
+      userId: USER_ID,
+      organisation: { id: ORG_A, name: "Org A" },
+      membership: { id: MEMBERSHIP_ID, role: "CARE_WORKER", organisationId: ORG_A },
+    });
+    mocks.db.staffProfile.findFirst.mockResolvedValueOnce({ id: CARER_2_ID });
+
+    const tx = {
+      shift: {
+        findUnique: vi
+          .fn()
+          .mockResolvedValueOnce({
+            id: SHIFT_ID,
+            status: "IN_PROGRESS",
+            locationName: "Oakwood Supported Living",
+            assignments: [
+              { id: "a1", staffProfileId: CARER_1_ID, status: "IN_PROGRESS" },
+              { id: "a2", staffProfileId: CARER_2_ID, status: "SCHEDULED" },
+            ],
+          })
+          .mockResolvedValueOnce({ id: SHIFT_ID, status: "IN_PROGRESS", assignments: [] }),
+        update: vi.fn(),
+      },
+      shiftAssignment: { update: vi.fn() },
+      auditLog: { create: vi.fn() },
+    };
+    mocks.db.$transaction.mockImplementationOnce(async (cb: (client: typeof tx) => unknown) =>
+      cb(tx),
+    );
+
+    const res = await startShiftRoute(
+      makeReq(`/api/v1/shifts/${SHIFT_ID}/start`, "POST", { latitude: 53.8, longitude: -1.55 }),
+      { params: Promise.resolve({ id: SHIFT_ID }) },
+    );
+    expect(res.status).toBe(200);
+    expect(tx.shiftAssignment.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "a2" },
+        data: expect.objectContaining({ status: "IN_PROGRESS" }),
+      }),
+    );
   });
 });
